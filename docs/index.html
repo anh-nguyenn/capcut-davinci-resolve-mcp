@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vlogkit: clips in, vlog out</title>
+<meta name="description" content="An AI video editor for Claude Code: a plugin and MCP server that edits a folder of clips into a finished vlog in DaVinci Resolve or CapCut.">
+<meta property="og:title" content="vlogkit: clips in, vlog out">
+<meta property="og:description" content="A Claude Code plugin that edits a folder of clips into a finished vlog in DaVinci Resolve or CapCut.">
+<meta property="og:image" content="https://anh-nguyenn.github.io/capcut-davinci-resolve-mcp/preview.png">
+<meta property="og:url" content="https://anh-nguyenn.github.io/capcut-davinci-resolve-mcp/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23D81B60'/%3E%3Cpath d='M12 9.5v13l11-6.5z' fill='%23FFD23F' stroke='%232B0A1D' stroke-width='2.4' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root{--pink:#D81B60;--ink:#2B0A1D;--paper:#FFF7FA;--gold:#FFD23F;--pic:#FFB3D0;--lay:#7FE7DC;--voc:#9CCBFF;--mus:#9BE8B0;--sfx:#D0B3FF;
+ --sans:"Avenir Next","Segoe UI Variable Text","Segoe UI",Roboto,"Helvetica Neue",system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+ --out:cubic-bezier(.16,1,.3,1)}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;background:var(--ink);scrollbar-color:var(--pink) var(--ink)}
+body{margin:0;background:var(--pink);color:#fff;font:1.0625rem/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+::selection{background:var(--gold);color:var(--ink)}
+a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:.09em}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px;border-radius:4px}
+.wrap{width:min(1180px,100% - 2.5rem);margin-inline:auto}
+header{display:flex;justify-content:space-between;align-items:center;padding-block:1.1rem}
+.mark{font:italic 800 1.35rem/1 var(--sans);letter-spacing:-.01em;text-decoration:none}
+.gh{display:inline-block;background:var(--gold);color:var(--ink);font-weight:700;font-size:.95rem;text-decoration:none;padding:.5rem 1rem;border-radius:999px;
+ transform:rotate(-2deg);box-shadow:0 6px 14px rgba(43,10,29,.28);transition:transform .25s var(--out)}
+.gh:hover{transform:rotate(0) translateY(-2px)}
+.hero>*{min-width:0}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.06fr);gap:clamp(2rem,4vw,4rem);align-items:center;padding-block:clamp(1.5rem,4vw,3.5rem) clamp(3rem,6vw,5rem)}
+h1{margin:0 0 1.6rem -.6rem}
+h1 img{display:block;width:min(100%,560px);height:auto}
+.lede{font-size:clamp(1.15rem,1.05rem + .5vw,1.35rem);line-height:1.45;font-weight:500;max-width:34ch;margin:0 0 1.8rem;text-wrap:pretty}
+.install{background:var(--ink);border-radius:10px;padding:.7rem 1rem 1rem;box-shadow:0 14px 30px rgba(43,10,29,.3);max-width:37rem}
+.bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:.45rem;font-size:.86rem;font-weight:600;color:#E9B9CE}
+.install pre{margin:0;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:.78rem/1.75 var(--mono);color:#FFE3EE;padding-bottom:.15rem;scrollbar-width:thin;scrollbar-color:var(--pink) transparent}
+.install pre span{display:block;padding-left:1.4em;text-indent:-1.4em}
+.install button{font:700 .85rem/1 var(--sans);color:var(--ink);background:var(--gold);border:0;border-radius:999px;padding:.5rem .85rem;cursor:pointer;transition:transform .2s var(--out)}
+.install button:hover{transform:translateY(-1px)}
+.install button:active{transform:translateY(1px)}
+.then{margin:.9rem 0 0;font-size:1rem;font-weight:500}
+.then code{font:.88rem var(--mono);background:var(--ink);color:#FFE3EE;padding:.2em .5em;border-radius:5px;overflow-wrap:anywhere;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.demo{margin:0;background:var(--ink);border-radius:12px;padding:clamp(1rem,2vw,1.5rem);box-shadow:0 26px 60px rgba(43,10,29,.38);color:#FFE3EE}
+.demo h2{margin:0 0 .5rem;font:700 1rem/1.2 var(--mono);color:#fff}
+.files{list-style:none;margin:0;padding:0;columns:2;column-gap:1.5rem;font:.84rem/1.75 var(--mono);color:var(--pic)}
+.say{margin:1.1rem 0;padding:.7rem .9rem;border-radius:8px;background:#45152F;font-size:.98rem;font-weight:500;color:#fff}
+.say span{color:var(--gold);font-weight:700;margin-right:.45em}
+.ruler{position:relative;height:1.3rem;margin-left:4.6rem;font:.6875rem/1 var(--mono);color:#E9B9CE;border-bottom:1px solid #5A2A43}
+.ruler span{position:absolute;bottom:.35rem;padding-left:.35rem;border-left:1px solid #5A2A43;height:.95rem;display:flex;align-items:flex-end}
+.row{display:flex;align-items:center;gap:.6rem;margin-top:.38rem}
+.lab{flex:0 0 4rem;font-size:.75rem;font-weight:600;color:#E9B9CE;text-align:right}
+.lane{position:relative;flex:1;height:1.45rem;background:#3A1027;border-radius:4px}
+.c{position:absolute;top:2px;bottom:2px;border-radius:3px;box-shadow:inset -2px 0 0 var(--ink);overflow:hidden;transform-origin:left center}
+.c b{position:absolute;inset:0;display:flex;align-items:center;padding-left:.35rem;font:700 .6875rem/1 var(--sans);color:var(--ink);white-space:nowrap}
+.cap{background:var(--gold)}.lay{background:var(--lay)}.pic{background:var(--pic)}.voc{background:var(--voc)}.mus{background:var(--mus)}.sfx{background:var(--sfx);border-radius:50%;box-shadow:none}
+.outfile{margin:1rem 0 0 4.6rem;font:.84rem/1.4 var(--mono);color:#fff}
+.demo figcaption{margin-top:.8rem;font-size:.78rem;color:#E9B9CE}
+.more{background:var(--paper);color:var(--ink);padding-block:clamp(3rem,6vw,4.5rem)}
+.more dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(1.5rem,3.5vw,3rem);margin:0}
+.more dt{font:italic 800 1.4rem/1.15 var(--sans);letter-spacing:-.01em;color:var(--pink);margin-bottom:.5rem;text-wrap:balance}
+.more dd{margin:0;max-width:38ch}
+.needs{margin:clamp(2rem,4vw,3rem) 0 0;padding-top:1.4rem;border-top:1px solid #F3C9D9;max-width:70ch}
+.needs a{font-weight:700;color:#B3124C}
+footer{background:var(--ink);color:#E9B9CE;font-size:.86rem;padding-block:1.4rem}
+footer .wrap{display:flex;flex-wrap:wrap;gap:.4rem 1.5rem;justify-content:space-between}
+@media (max-width:860px){
+ .hero{grid-template-columns:minmax(0,1fr)} h1{margin-left:-.3rem} .lede{max-width:38ch} .gh{font-size:.88rem;padding:.45rem .85rem}
+ .more dl{grid-template-columns:1fr} .c b{display:none} .lab{flex-basis:3.6rem;font-size:.6875rem} .ruler,.outfile{margin-left:4.2rem}
+ .files{columns:1} .then code{display:inline-block;margin-top:.35rem} .ruler span{padding-left:.2rem} .ruler span:first-child{font-size:0}
+}
+@media (prefers-reduced-motion:no-preference){
+ .c{animation:lay .7s var(--out) both;animation-delay:calc(.25s + var(--t) * 1.5s)}
+ @keyframes lay{from{transform:scaleX(0);opacity:.2}}
+}
+</style>
+</head>
+<body>
+<header class="wrap">
+ <a class="mark" href="https://github.com/anh-nguyenn/capcut-davinci-resolve-mcp">vlogkit</a>
+ <a class="gh" href="https://github.com/anh-nguyenn/capcut-davinci-resolve-mcp">View on GitHub</a>
+</header>
+<main>
+<section class="hero wrap">
+ <div>
+  <h1><img src="headline.webp" width="650" height="339" alt="Clips in. Vlog out."></h1>
+  <p class="lede">Put the day's clips in one folder and ask Claude to edit it. It looks through the footage, cuts to music, writes the captions and builds the timeline in DaVinci Resolve or CapCut.</p>
+  <div class="install">
+   <div class="bar"><span>In your terminal</span><button type="button" id="copy" aria-live="polite">Copy</button></div>
+   <pre id="cmd" tabindex="0"><code><span>claude plugin marketplace add anh-nguyenn/capcut-davinci-resolve-mcp</span><span>claude plugin install vlogkit@vlogkit</span></code></pre>
+  </div>
+  <p class="then">Then in Claude Code: <code>/vlogkit:vlog-editor ~/Videos/My day</code></p>
+ </div>
+ <figure class="demo">
+  <h2>My day/</h2>
+  <ul class="files"><li>01 leaving home.mp4</li><li>02 breakfast.mp4</li><li>03 market.mp4</li><li>04 noodles.mp4</li><li>05 walk back.mp4</li><li>06 sunset.jpg</li></ul>
+  <p class="say"><span>You:</span>edit the videos in My day into a vlog</p>
+  <div class="ruler" aria-hidden="true"><span style="left:0.000%">open</span><span style="left:13.009%">morning</span><span style="left:43.283%">street</span><span style="left:71.665%">noodles</span></div>
+  <div role="img" aria-label="A six-track timeline: captions, layers, picture, voices, music and sound effects, cut into four chapters."><div class="row"><span class="lab">Captions</span><div class="lane"><i class="c cap" style="left:2.365%;width:5.676%;--t:0.024"></i><i class="c cap" style="left:8.751%;width:4.021%;--t:0.088"></i><i class="c cap" style="left:19.631%;width:6.623%;--t:0.196"><b>title</b></i><i class="c cap" style="left:27.436%;width:11.353%;--t:0.274"><b>subtitle</b></i><i class="c cap" style="left:39.735%;width:3.075%;--t:0.397"></i><i class="c cap" style="left:43.519%;width:3.548%;--t:0.435"></i><i class="c cap" style="left:48.486%;width:8.278%;--t:0.485"><b>tag</b></i><i class="c cap" style="left:57.711%;width:4.021%;--t:0.577"></i><i class="c cap" style="left:67.171%;width:4.021%;--t:0.672"></i><i class="c cap" style="left:76.632%;width:3.311%;--t:0.766"></i><i class="c cap" style="left:80.653%;width:3.548%;--t:0.807"></i><i class="c cap" style="left:85.620%;width:7.805%;--t:0.856"><b>score</b></i><i class="c cap" style="left:94.607%;width:4.730%;--t:0.946"></i></div></div><div class="row"><span class="lab">Layers</span><div class="lane"><i class="c lay" style="left:62.110%;width:4.730%;--t:0.621"></i><i class="c lay" style="left:66.840%;width:4.730%;--t:0.668"></i></div></div><div class="row"><span class="lab">Picture</span><div class="lane"><i class="c pic" style="left:0.000%;width:8.515%;--t:0.000"></i><i class="c pic" style="left:8.515%;width:4.494%;--t:0.085"></i><i class="c pic" style="left:13.032%;width:13.647%;--t:0.130"></i><i class="c pic" style="left:26.679%;width:12.630%;--t:0.267"></i><i class="c pic" style="left:39.309%;width:3.855%;--t:0.393"></i><i class="c pic" style="left:43.165%;width:4.730%;--t:0.432"></i><i class="c pic" style="left:47.895%;width:9.461%;--t:0.479"><b>slow</b></i><i class="c pic" style="left:57.379%;width:4.730%;--t:0.574"><b>x4</b></i><i class="c pic" style="left:62.110%;width:4.730%;--t:0.621"></i><i class="c pic" style="left:66.840%;width:4.730%;--t:0.668"></i><i class="c pic" style="left:71.570%;width:4.730%;--t:0.716"></i><i class="c pic" style="left:76.325%;width:4.021%;--t:0.763"></i><i class="c pic" style="left:80.345%;width:4.257%;--t:0.803"></i><i class="c pic" style="left:84.603%;width:9.461%;--t:0.846"><b>slow</b></i><i class="c pic" style="left:94.063%;width:5.937%;--t:0.941"><b>end</b></i></div></div><div class="row"><span class="lab">Voices</span><div class="lane"><i class="c voc" style="left:0.000%;width:8.515%;--t:0.000"><b>voice</b></i><i class="c voc" style="left:26.679%;width:12.630%;--t:0.267"><b>voice</b></i><i class="c voc" style="left:43.165%;width:3.784%;--t:0.432"></i><i class="c voc" style="left:76.325%;width:4.021%;--t:0.763"></i></div></div><div class="row"><span class="lab">Music</span><div class="lane"><i class="c mus" style="left:0.000%;width:100.000%;--t:0.000"><b>one track, lowered under voices</b></i></div></div><div class="row"><span class="lab">Effects</span><div class="lane"><i class="c sfx" style="left:8.278%;width:1.183%;--t:0.083"></i><i class="c sfx" style="left:19.395%;width:1.183%;--t:0.194"></i><i class="c sfx" style="left:39.026%;width:1.183%;--t:0.390"></i><i class="c sfx" style="left:47.540%;width:1.183%;--t:0.475"></i><i class="c sfx" style="left:57.001%;width:1.183%;--t:0.570"></i><i class="c sfx" style="left:61.731%;width:1.183%;--t:0.617"></i><i class="c sfx" style="left:79.943%;width:1.183%;--t:0.799"></i><i class="c sfx" style="left:93.661%;width:1.183%;--t:0.937"></i></div></div></div>
+  <p class="outfile">export/My day.mp4</p>
+  <figcaption>Illustration of a 42-second edit as it lands on the timeline.</figcaption>
+ </figure>
+</section>
+<section class="more">
+ <div class="wrap">
+  <dl>
+   <div><dt>A finished video</dt><dd>Your own voices stay in, mixed over music the cuts follow. Resolve renders and checks the file for you. In CapCut, you press Export.</dd></div>
+   <div><dt>A timeline you can still edit</dt><dd>Every caption, layer and sound stem sits on its own track, so anything can be changed by hand afterwards.</dd></div>
+   <div><dt>A different idea each time</dt><dd>Five caption themes are included, and it remembers your earlier videos so a series does not repeat itself.</dd></div>
+  </dl>
+  <p class="needs">Needs macOS, Claude Code, uv, ffmpeg, and DaVinci Resolve (the free edition works) or CapCut desktop. It is an early release under the MIT licence. <a href="https://github.com/anh-nguyenn/capcut-davinci-resolve-mcp#readme">Read the guide on GitHub</a></p>
+ </div>
+</section>
+</main>
+<footer><div class="wrap"><span>vlogkit is open source.</span><span>Not affiliated with Blackmagic Design, CapCut or Anthropic.</span></div></footer>
+<script>
+(function(){var b=document.getElementById('copy'),c=document.getElementById('cmd');
+b.addEventListener('click',function(){var t=[].map.call(c.querySelectorAll('span'),function(x){return x.textContent}).join('
+');
+ function done(m){b.textContent=m;setTimeout(function(){b.textContent='Copy'},1800)}
+ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){done('Copied')},function(){sel()})}else{sel()}
+ function sel(){var r=document.createRange();r.selectNodeContents(c);var s=getSelection();s.removeAllRanges();s.addRange(r);done('Selected')}
+})})();
+</script>
+</body>
+</html>
