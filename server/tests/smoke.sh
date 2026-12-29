@@ -1,0 +1,53 @@
+#!/bin/sh
+# Smoke test: generate a few seconds of test footage and run the pipeline up to the storyboard
+# (everything except transcription and DaVinci Resolve). Uses a temporary folder and a temporary
+# vlogkit home and LUT folder, so it does not touch your library, history or Resolve.
+#
+#   sh server/tests/smoke.sh            run and clean up
+#   sh server/tests/smoke.sh --keep     leave the folder for inspection (its path is printed)
+set -e
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/vlogkit-smoke.XXXXXX"); D="$TMP/smoke day"; mkdir -p "$D/edit assets"
+export VLOGKIT_HOME="$TMP/home"; export VLOGKIT_LUT_DIR="$TMP/luts"
+export VLOGKIT_CAPCUT_DRAFTS="$TMP/capcut drafts"; export VLOGKIT_CAPCUT_MEDIA="$TMP/capcut media"; mkdir -p "$VLOGKIT_CAPCUT_DRAFTS"   # never the real CapCut
+ff() { ffmpeg -v error -y "$@"; }
+enc="-c:v libx264 -preset ultrafast -crf 28 -pix_fmt yuv420p -c:a aac -ar 48000 -ac 2"
+ff -f lavfi -i "testsrc2=s=1280x720:r=30000/1001:d=10" -f lavfi -i "sine=f=330:d=10" -af volume=0.2 $enc "$D/1 first.mp4"
+ff -f lavfi -i "mandelbrot=s=1280x720:r=30000/1001" -f lavfi -i "anoisesrc=c=pink:a=0.05:d=10" $enc -t 10 "$D/2 second.mp4"
+ff -f lavfi -i "testsrc2=s=720x1280:r=60000/1001:d=6" -f lavfi -i "sine=f=220:d=6" -af volume=0.1 $enc "$D/10 vertical fast.mp4"
+ff -f lavfi -i "testsrc=s=1600x1200" -frames:v 1 -update 1 "$D/IMG_0001.jpg"
+# two minutes would be nicer, but 30 s of clicks at 120 bpm is enough for the beat tracker
+ff -f lavfi -i "aevalsrc='0.6*sin(2*PI*(60+90*exp(-mod(t,0.5)*30))*t)*exp(-mod(t,0.5)*12)':s=44100:d=30" -ac 2 "$TMP/click.wav"
+V() { uv run -q --project "$HERE" vlogkit "$D" "$@"; }
+V project --title "Smoke Day"
+V prep | tail -1
+V music add "$TMP/click.wav" click | head -1
+V looks make day=clean old=sepia | tail -1
+cat > "$D/edit assets/edit.py" <<'PY'
+from vlogkit.dsl import *
+theme("vhs")
+CH("one", music="click", m0=2.0, look="day")
+C("blue", dur=1.5, lines=[["SMOKE DAY", 40]], mode="PLAY")
+e = S("001", 1.0, 4.0); subs(e, [(1.2, 3.8, "testing, testing")], kind="cc"); on(e, "stamp", time="AM 9:00", date="TODAY", role="title")
+B("002", 3, n=4, x=2.0); B("002", 8, n=2, x=-2.0)
+e = B("010", 2, n=4, fill=True); LAY("001", 5, trk=2, **place((1180, 80, 640, 360)))
+e = F("001", 6.0, n=2); sfx("tapeclick", at=e["r"] / FPS)
+P("p001", n=2, look="old")
+ova("vhsframe", 0, now(), role="frame")
+finish()
+PY
+V compile
+V gfx render
+V audio | tail -1
+V sheets story | tail -1
+V resolve plan | head -2
+V capcut build --text-subtitles | head -6
+python3 -c "import json,sys,glob; J=json.load(open(glob.glob(sys.argv[1]+'/*/draft_info.json')[0])); assert J['duration']>0 and any(t['type']=='text' for t in J['tracks']) and sum(t['type']=='audio' for t in J['tracks'])>=3, 'capcut project incomplete'; print('capcut project ok:', len(J['tracks']), 'tracks')" "$VLOGKIT_CAPCUT_DRAFTS"
+# a folder with camera-style names and no photos, and a clip borrowed from it by another project
+mkdir -p "$TMP/other day"; cp "$D/2 second.mp4" "$TMP/other day/DSC_0042.MP4"; cp "$D/1 first.mp4" "$TMP/other day/DSC_0007.MP4"
+uv run -q --project "$HERE" vlogkit "$TMP/other day" project | tail -1
+V project --title "Smoke Day" --source "other=$TMP/other day" > /dev/null
+printf 'from vlogkit.dsl import *\nCH("x", look="day")\nB("other:002", 2, dur=2.0)\nfinish()\n' > "$TMP/borrow.py"
+V compile "$TMP/borrow.py" | head -1
+echo "SMOKE TEST PASSED"
+if [ "$1" = "--keep" ]; then echo "kept: $D"; else rm -rf "$TMP"; fi

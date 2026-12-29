@@ -1,0 +1,445 @@
+"""The vlogkit MCP server: every step of the edit as a tool.
+
+Each tool takes the footage folder and runs one pipeline module in a separate process with that folder as
+its project, so a crash in one step cannot take the server down. Long steps (preparing footage,
+transcription) run as background jobs with a log; poll them with job_status.
+Pictures are returned as file paths: open them with your image-reading tool.
+"""
+import os, sys, json, time, shutil, subprocess, datetime
+try:                                                    # mcp 2.x renamed FastMCP to MCPServer; the parts used here are the same
+    from mcp.server.mcpserver import MCPServer as FastMCP
+except ImportError:
+    from mcp.server.fastmcp import FastMCP
+
+HOME = os.environ.get("VLOGKIT_HOME") or os.path.expanduser("~/.vlogkit")
+MAXOUT = 14000
+
+mcp = FastMCP("vlogkit", instructions=(
+    "Tools for editing a vlog from a folder of clips into a finished video with DaVinci Resolve: review footage "
+    "(contact sheets, transcripts), register music (beat analysis), compile an edit script, render graphics, mix "
+    "audio stems, build the timeline in Resolve, render and verify. Start with project_init on the footage folder. "
+    "Tools return text; pictures are returned as file paths to open with an image-reading tool. Work through the "
+    "vlog-editor skill, which explains the order of steps and the edit-script language."))
+
+
+def _folder(folder):
+    f = os.path.abspath(os.path.expanduser(folder))
+    if not os.path.isdir(f):
+        raise ValueError(f"not a folder: {f}")
+    return f
+
+
+def _ws(folder):
+    d = os.path.join(_folder(folder), ".vlogkit")
+    if not os.path.exists(os.path.join(d, "project.json")):
+        raise ValueError("this folder has no vlogkit project yet: call project_init first")
+    return d
+
+
+def _env(folder):
+    e = dict(os.environ); e["VLOGKIT_PROJECT"] = _folder(folder); e["PYTHONUNBUFFERED"] = "1"; return e
+
+
+def _clip(text):
+    text = text.strip()
+    return text if len(text) <= MAXOUT else text[:MAXOUT // 2] + "\n...[output shortened]...\n" + text[-MAXOUT // 2:]
+
+
+def _run(folder, module, args=(), timeout=900):
+    """run `python -m vlogkit.<module> args` for the project; returns its output"""
+    _ws(folder)
+    try:
+        r = subprocess.run([sys.executable, "-m", "vlogkit." + module] + [str(a) for a in args], capture_output=True, text=True,
+                           env=_env(folder), cwd=_folder(folder), timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return f"TIMEOUT after {timeout}s in {module}"
+    out = (r.stdout or "") + (("\n" + r.stderr) if r.stderr.strip() else "")
+    return _clip(("" if r.returncode == 0 else f"FAILED (exit {r.returncode})\n") + out) or "(no output)"
+
+
+def _job_paths(folder, name):
+    d = os.path.join(_ws(folder), "logs"); os.makedirs(d, exist_ok=True)
+    return os.path.join(d, name + ".log"), os.path.join(d, name + ".pid")
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0); return True
+    except OSError:
+        return False
+
+
+def _job_state(folder, name):
+    log, pidf = _job_paths(folder, name)
+    if not os.path.exists(pidf):
+        return "never started", ""
+    pid = int(open(pidf).read().strip() or 0); tail = ""
+    if os.path.exists(log):
+        with open(log, "rb") as f:
+            f.seek(max(0, os.path.getsize(log) - 3000)); tail = f.read().decode("utf-8", "replace")
+    try:
+        done = os.waitpid(pid, os.WNOHANG)[0] != 0
+    except ChildProcessError:
+        done = not _alive(pid)
+    return ("finished" if done or not _alive(pid) else "running"), tail
+
+
+def _job_start(folder, name, argv, wait=45):
+    log, pidf = _job_paths(folder, name)
+    if _job_state(folder, name)[0] == "running":
+        return f"job '{name}' is already running; poll job_status"
+    with open(log, "w") as lf:
+        p = subprocess.Popen(argv, stdout=lf, stderr=subprocess.STDOUT, env=_env(folder), cwd=_folder(folder), start_new_session=True)
+    open(pidf, "w").write(str(p.pid)); t0 = time.time()
+    while time.time() - t0 < wait:
+        if p.poll() is not None:
+            return f"job '{name}' finished (exit {p.returncode}):\n" + _clip(open(log).read())
+        time.sleep(0.5)
+    return f"job '{name}' is running in the background (log: {log}). Poll job_status(folder, '{name}') until it says finished."
+
+
+# ------------------------------------------------------------------ project and footage
+@mcp.tool()
+def project_init(folder: str, title: str = "", fps: str = "", size: str = "", language: str = "", sources: list[str] = []) -> str:
+    """Create or refresh the project of a footage folder: lists the clips in file-name order, gives each a short id
+    (001, 002, ...) and records size, frame rate and length. Call this first, and again whenever clips are added.
+    title = the video's working title (default: folder name). fps like "30000/1001" or "25" (default: what most clips use).
+    size like "1920x1080". language = speech language code for transcription ("vi", "en", ...; default "auto").
+    sources = ["alias=/other/footage/folder"] to also use clips of another vlogkit project as "alias:001"."""
+    args = [_folder(folder)]
+    for k, v in (("--title", title), ("--fps", fps), ("--size", size), ("--language", language)):
+        if v:
+            args += [k, v]
+    for s in sources:
+        args += ["--source", s]
+    r = subprocess.run([sys.executable, "-m", "vlogkit.project"] + args, capture_output=True, text=True)
+    return _clip(r.stdout + r.stderr)
+
+
+@mcp.tool()
+def footage_prepare(folder: str) -> str:
+    """Extract speech audio and overview thumbnails for every clip and build contact sheets (10 x 11 labelled frames per
+    sheet, each labelled 'clip-id seconds'). Background job 'prep': poll job_status until finished; its log ends with the
+    sheet paths. Look at every sheet before planning the edit."""
+    return _job_start(folder, "prep", [sys.executable, "-m", "vlogkit.prep"])
+
+
+@mcp.tool()
+def transcribe(folder: str, language: str = "", clips: list[str] = [], out: str = "asr") -> str:
+    """Transcribe speech with word timings (mlx-whisper on Apple Silicon; the first run downloads the model, about 1.6 GB).
+    Run footage_prepare first. Background job 'asr': poll job_status. language overrides the project's setting; give clips
+    and out="asr_en" to re-transcribe a few clips in another language without replacing the main transcript.
+    Only one transcription runs at a time (several at once exhaust memory)."""
+    ws = _ws(folder); proj = json.load(open(os.path.join(ws, "project.json"))); lang = language or proj.get("language") or "auto"
+    uv = os.environ.get("UV") or shutil.which("uv") or os.path.expanduser("~/.local/bin/uv")
+    if not uv or not os.path.exists(uv):
+        return "uv was not found, so the transcription environment cannot be started. Install uv or transcribe another way and put whisper-format JSON in .vlogkit/asr/<id>.json."
+    env = _env(folder); model = os.environ.get("VLOGKIT_WHISPER_MODEL", "mlx-community/whisper-large-v3-turbo")
+    cached = os.path.expanduser("~/.cache/huggingface/hub/models--" + model.replace("/", "--"))
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "asr.py")
+    argv = [uv, "run", "--no-project", "--python", f"{sys.version_info.major}.{sys.version_info.minor}", "--with", "mlx-whisper", "python", script, ws, lang, "--out", out] + list(clips)
+    log, pidf = _job_paths(folder, "asr")
+    if _job_state(folder, "asr")[0] == "running":
+        return "a transcription is already running for this folder; poll job_status(folder, 'asr')"
+    if os.path.isdir(cached):
+        env["HF_HUB_OFFLINE"] = "1"
+    with open(log, "w") as lf:
+        p = subprocess.Popen(argv, stdout=lf, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+    open(pidf, "w").write(str(p.pid))
+    return f"transcription started in the background (language: {lang}). Poll job_status(folder, 'asr'); it ends with 'ASR DONE'."
+
+
+@mcp.tool()
+def job_status(folder: str, name: str = "") -> str:
+    """State and latest log lines of a background job: 'prep' or 'asr' (empty name = both)."""
+    out = []
+    for n in ([name] if name else ["prep", "asr"]):
+        st, tail = _job_state(folder, n); out.append(f"[{n}] {st}\n{tail[-1500:]}")
+    return "\n".join(out)
+
+
+@mcp.tool()
+def transcript(folder: str, clips: list[str] = [], max_chars: int = 700, dir: str = "asr") -> str:
+    """Transcript per clip as 'start-end text | ...' (seconds). clips empty = all. Repeated and typical invented lines are
+    filtered out. Automatic transcripts contain errors, more so for quiet or overlapping speech: treat them as a guide."""
+    return _run(folder, "transcript", ["dump", max_chars] + (list(clips) or ["all"]) + ["--dir", dir])
+
+
+@mcp.tool()
+def transcript_words(folder: str, spans: list[str]) -> str:
+    """Word-level timings for cutting sound bites. spans like "012:30:45" (clip 012, seconds 30 to 45). '‖' marks a pause,
+    a clean place to cut; [n.n] marks the second."""
+    return _run(folder, "transcript", ["words"] + list(spans))
+
+
+@mcp.tool()
+def frames(folder: str, spans: list[str], out_name: str = "strip", width: int = 256) -> str:
+    """A picture with one row of labelled frames per span, to find exact moments. spans like "012:30:45:1.5" (clip 012 from
+    30 s to 45 s, a frame every 1.5 s). Returns the picture's path."""
+    ws = _ws(folder); os.makedirs(os.path.join(ws, "sheets"), exist_ok=True); out = os.path.join(ws, "sheets", out_name + ".jpg")
+    env = _env(folder); env["STRIPW"] = str(width)
+    r = subprocess.run([sys.executable, "-m", "vlogkit.sheets", "strip", out] + list(spans), capture_output=True, text=True, env=env, timeout=600)
+    return _clip(r.stdout + r.stderr)
+
+
+@mcp.tool()
+def frames_dense(folder: str, step: float = 2.0, clips: list[str] = []) -> str:
+    """Dense sheets: a labelled frame every `step` seconds of the given clips (all when empty), 120 frames per sheet. Use for
+    short projects or for the clips that matter most; returns the sheet paths."""
+    return _run(folder, "sheets", ["dense", step] + list(clips), timeout=1800)
+
+
+# ------------------------------------------------------------------ music, sound, looks, themes
+@mcp.tool()
+def music_add(folder: str, path: str, id: str = "", keep: bool = True, title: str = "", source: str = "", license: str = "", mood: str = "") -> str:
+    """Register a music file for this project and analyse its tempo and beats. id = short name used in the edit script
+    (letters and digits). keep=True also copies it into the user's music library with title, source URL, licence and mood
+    words, so later videos can reuse it and credits can be written."""
+    args = ["add", os.path.abspath(os.path.expanduser(path))] + ([id] if id else []) + (["--keep"] if keep else [])
+    for k, v in (("--title", title), ("--source", source), ("--license", license), ("--mood", mood)):
+        if v:
+            args += [k, v]
+    return _run(folder, "music", args)
+
+
+@mcp.tool()
+def music_list(folder: str) -> str:
+    """Tracks registered for this project, plus audio files waiting in the folder's music/ subfolder."""
+    return _run(folder, "music", ["list"])
+
+
+@mcp.tool()
+def music_library(folder: str) -> str:
+    """The user's music library (tracks kept from earlier videos) with tempo, mood, licence and how often each was used.
+    Prefer tracks that were used least; a video should not reuse the music of the previous one."""
+    return _run(folder, "music", ["library"])
+
+
+@mcp.tool()
+def music_profile(folder: str, id: str) -> str:
+    """Energy of a registered track over time and where it lifts, to choose the start point (m0) of each chapter and where
+    to put titles."""
+    return _run(folder, "music", ["profile", id])
+
+
+@mcp.tool()
+def sfx_list() -> str:
+    """The built-in synthesized sound effects and what each is for."""
+    from . import sfx
+    return sfx.catalog()
+
+
+@mcp.tool()
+def looks_presets() -> str:
+    """The built-in colour looks: what each is for, and its recipe (copy one and change it to make your own)."""
+    from . import looks
+    return "\n".join(f"{k:<13} {v['doc']}\n{'':<13} recipe: {json.dumps({a: b for a, b in v.items() if a != 'doc'})}" for k, v in looks.PRESETS.items())
+
+
+@mcp.tool()
+def looks_make(folder: str, looks: dict) -> str:
+    """Install colour looks for this project. looks = {"name used in the edit": "preset name" or a recipe dict}. Recipe keys
+    (value that changes nothing; a usual range): wb [r,g,b] multipliers ([1,1,1]; 0.9-1.1), exposure (1.0; 0.8-1.25),
+    contrast (0; -0.2 to 0.4), lift (0; -0.03 to 0.05), gain (1.0; 0.9-1.1), gamma (1.0; 0.85-1.15), pivot (0.45),
+    sat (1.0; 0 to 1.4), vibrance (0; 0 to 0.4), shadow/mid/high [r,g,b] offsets ([0,0,0]; within +-0.05),
+    hues [[centre degrees, width, sat x, brightness +, [r,g,b]]], special sepia|nightvision|xray|mono.
+    looks_presets shows each preset's recipe to start from. Check them with looks_preview."""
+    return _run(folder, "looks", ["make"] + [f"{k}={v if isinstance(v, str) else json.dumps(v)}" for k, v in looks.items()])
+
+
+@mcp.tool()
+def looks_preview(folder: str, specs: list[str], out_name: str = "looks") -> str:
+    """Picture comparing camera original (top) and graded (bottom). specs like "day:012:33.5" (look 'day' on clip 012 at
+    33.5 s). Check skin tones first, then whites, then blacks. Returns the picture's path."""
+    ws = _ws(folder); os.makedirs(os.path.join(ws, "sheets"), exist_ok=True)
+    return _run(folder, "sheets", ["look", os.path.join(ws, "sheets", out_name + ".jpg")] + list(specs))
+
+
+@mcp.tool()
+def theme_kinds(folder: str, theme: str = "") -> str:
+    """What a graphics theme can draw: its stills, animations and the fields of each. theme empty = all bundled themes
+    (pop, signage, storybook, documentary, vhs); or the path of a custom theme file."""
+    return _run(folder, "gfx", ["kinds"] + ([theme] if theme else []))
+
+
+@mcp.tool()
+def graphics_test(folder: str, frame: str, groups: list, theme: str = "pop", options: dict = {}, out_name: str = "gfx_test") -> str:
+    """Preview graphics over a real frame before using them. frame like "012:33.5". groups = list of pictures, each a list of
+    jobs: [[{"kind": "sub", "text": "hello"}, {"kind": "tag", "text": "9/10"}], [{"kind": "title", "en": "DAY ONE"}]].
+    Returns the picture's path. Check that text is readable, inside the frame and not over faces."""
+    ws = _ws(folder); os.makedirs(os.path.join(ws, "sheets"), exist_ok=True)
+    return _run(folder, "gfx", ["test", os.path.join(ws, "sheets", out_name + ".jpg"), frame, json.dumps(groups), theme, json.dumps(options)])
+
+
+# ------------------------------------------------------------------ the edit
+@mcp.tool()
+def edit_compile(folder: str, script: str = "") -> str:
+    """Run the edit script (default: <folder>/edit assets/edit.py) and return its report: total length, chapters with the
+    music each uses (OVERRUN = chapter longer than its track) and WARN lines. Nothing is rendered yet."""
+    f = _folder(folder); _ws(folder); script = script or os.path.join(f, "edit assets", "edit.py")
+    if not os.path.exists(script):
+        return f"no edit script at {script}"
+    r = subprocess.run([sys.executable, script], capture_output=True, text=True, env=_env(folder), cwd=f, timeout=1800)
+    return _clip(("" if r.returncode == 0 else f"FAILED (exit {r.returncode})\n") + r.stdout + r.stderr)
+
+
+@mcp.tool()
+def edit_build(folder: str, script: str = "", lufs: float = -14.0) -> str:
+    """Compile the edit script, then render its graphics, mix the audio stems and draw the storyboard, stopping at the
+    first step that fails. Returns all reports and the storyboard paths (the middle frame of every picture event, in
+    order): look at them to check pacing, repeats and framing before building in Resolve."""
+    out = ["== compile", edit_compile(folder, script)]
+    if out[-1].startswith(("FAILED", "no edit script")):
+        return "\n".join(out)
+    for label, module, args in (("graphics", "gfx", ["render"]), ("audio", "audio", [lufs]), ("storyboard", "sheets", ["story"])):
+        out += ["== " + label, _run(folder, module, args, timeout=3600)]
+        if out[-1].startswith(("FAILED", "TIMEOUT")):
+            break
+    return _clip("\n".join(out))
+
+
+@mcp.tool()
+def storyboard(folder: str, first: int = -1, last: int = -1) -> str:
+    """Storyboard sheets of the compiled edit (optionally only picture events first..last)."""
+    return _run(folder, "sheets", ["story"] + ([first, last] if first >= 0 else []))
+
+
+# ------------------------------------------------------------------ Resolve
+@mcp.tool()
+def resolve_build(folder: str, resolve_project: str = "") -> str:
+    """Build the compiled edit as a new timeline in DaVinci Resolve (Resolve must be open with the davinci bridge started).
+    Uses the named Resolve project; else the one used before; else the open project if it already contains this footage;
+    else opens or creates a project named after the video (the project that was open is saved first). Imports graphics and
+    stems into two new bins, creates the timeline with named tracks, places every picture, layer and overlay, applies looks,
+    speeds, transforms, transitions and fades, lays the stems and saves. Never deletes or overwrites anything: a rebuild
+    makes a new timeline ("Title v2"). Returns a step-by-step report; 'BUILD DONE with 0 problems' is the goal."""
+    return _run(folder, "resolve", ["build"] + (["--project", resolve_project] if resolve_project else []), timeout=3600)
+
+
+@mcp.tool()
+def resolve_plan(folder: str, resolve_project: str = "", timeline: str = "") -> str:
+    """Fallback when resolve_build reports NO_BRIDGE: write the build as Lua files and list them. Pass each file's contents
+    to the davinci server's run_lua tool in order (stop at the first result with an 'error' field), then call
+    resolve_mark_built. The Resolve project must be open and named as given."""
+    return _run(folder, "resolve", ["plan"] + ([timeline] if timeline else []) + (["--project", resolve_project] if resolve_project else []))
+
+
+@mcp.tool()
+def resolve_mark_built(folder: str) -> str:
+    """Record that the planned Lua chunks were run by hand, so the next compile uses new file names."""
+    return _run(folder, "resolve", ["built"])
+
+
+@mcp.tool()
+def resolve_frames(folder: str, frames: list[int], out_name: str = "review") -> str:
+    """Review picture of the built timeline at the given timeline frames (as Resolve renders them, with looks and overlays).
+    Check every title, every kind of overlay and each look before rendering. Returns the picture's path."""
+    ws = _ws(folder); os.makedirs(os.path.join(ws, "sheets"), exist_ok=True)
+    return _run(folder, "resolve", ["frames", os.path.join(ws, "sheets", out_name + ".jpg"), ",".join(str(int(f)) for f in frames)])
+
+
+@mcp.tool()
+def resolve_render(folder: str, name: str = "") -> str:
+    """Start rendering the built timeline to <folder>/export/<name>.mp4 (H.264, timeline resolution; default name = timeline
+    name; an existing file is never overwritten). Poll resolve_render_status."""
+    return _run(folder, "resolve", ["render"] + ([name] if name else []))
+
+
+@mcp.tool()
+def resolve_render_status(folder: str) -> str:
+    """Progress of the render started by resolve_render."""
+    return _run(folder, "resolve", ["status"])
+
+
+# ------------------------------------------------------------------ CapCut
+def _capcut(args, folder=None, timeout=1800):
+    env = _env(folder) if folder else {k: v for k, v in os.environ.items() if k != "VLOGKIT_PROJECT"}
+    try:
+        r = subprocess.run([sys.executable, "-m", "vlogkit.capcut"] + [str(a) for a in args], capture_output=True, text=True, env=env, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return f"TIMEOUT after {timeout}s"
+    out = (r.stdout or "") + (("\n" + r.stderr) if r.stderr.strip() else "")
+    return _clip(("" if r.returncode == 0 else f"FAILED (exit {r.returncode})\n") + out) or "(no output)"
+
+
+@mcp.tool()
+def capcut_status() -> str:
+    """Is CapCut (desktop) installed, which version, where its projects live, and what can and cannot be done with it from outside."""
+    return _capcut(["status"])
+
+
+@mcp.tool()
+def capcut_projects() -> str:
+    """The projects CapCut has on this computer: last change, length, name (read only)."""
+    return _capcut(["list"])
+
+
+@mcp.tool()
+def capcut_build(folder: str, name: str = "", subtitles: str = "image") -> str:
+    """Write the compiled edit (after edit_build) as a new, fully editable CapCut project; CapCut does not need to be told and
+    lists it on its home screen at once. Same edit list as resolve_build: cuts, speeds, freezes, reversed shots, layers and
+    picture-in-picture, crops, looks (as LUTs), push-ins, dissolves, dips and fades (as keyframes), every caption and animation,
+    and the sound stems on their own tracks. subtitles="text" writes spoken-line subtitles as CapCut text the user can retype
+    (default font) instead of the theme's pictures. The media is placed under ~/Movies/vlogkit/<video>/ as no-cost clones,
+    because CapCut may only read the Movies folder. Never changes an existing CapCut project: a rebuild makes "Title v2".
+    CapCut cannot be made to export from outside: the user presses Export (or you drive the app with computer-use tools),
+    then render_verify(folder, path=<exported file>) checks the result. Returns what was written and any NOTE lines about
+    things that were approximated."""
+    args = ["build"] + ([name] if name else []) + (["--text-subtitles"] if subtitles == "text" else [])
+    _ws(folder)
+    return _capcut(args, folder)
+
+
+@mcp.tool()
+def capcut_inspect(name: str) -> str:
+    """Tracks and items of one CapCut project by name, as CapCut last saved it (read only): use it to see what the user changed."""
+    return _capcut(["inspect", name])
+
+
+@mcp.tool()
+def render_verify(folder: str, path: str = "", frames: list[int] = []) -> str:
+    """Check a finished render: frame count against the edit list, loudness, how closely its sound matches the intended mix
+    overall and per chapter (below about 0.98 = something missing or shifted), how far voices sit above the music, the end
+    fade; writes a sheet of frames (path in the output) to look at. path empty = the last Resolve render; for a CapCut export
+    pass the exported file."""
+    ws = _ws(folder)
+    if not path:
+        path = json.load(open(os.path.join(ws, "project.json"))).get("render", {}).get("path", "")
+    if not path or not os.path.exists(path):
+        return "no render file found; pass its path"
+    return _run(folder, "verify", [path] + ([",".join(str(int(f)) for f in frames)] if frames else []), timeout=1800)
+
+
+# ------------------------------------------------------------------ memory across videos
+@mcp.tool()
+def history(action: str = "list", entry: dict = {}) -> str:
+    """The user's record of finished videos, so each new one can be different. action="list" shows earlier videos (concept,
+    theme, music, looks). action="add" stores entry = {"title", "folder", "concept", "theme", "music": [...], "looks": [...],
+    "length", "notes"} when a video is finished."""
+    p = os.path.join(HOME, "history.json"); h = json.load(open(p)) if os.path.exists(p) else []
+    if action == "add":
+        e = dict(entry); e.setdefault("date", datetime.date.today().isoformat()); h.append(e)
+        os.makedirs(HOME, exist_ok=True); json.dump(h, open(p, "w"), ensure_ascii=False, indent=1)
+        return f"recorded; {len(h)} videos in the history"
+    if not h:
+        return "no earlier videos recorded"
+    return "\n".join(f"{e.get('date', '?')}  {e.get('title', '?')}: concept '{e.get('concept', '?')}', theme {e.get('theme', '?')}, "
+                     f"music {e.get('music', [])}, looks {e.get('looks', [])}" + (f" ({e['notes']})" if e.get("notes") else "") for e in h)
+
+
+@mcp.tool()
+def preferences(action: str = "get", values: dict = {}) -> str:
+    """The user's standing preferences for all videos (language of speech, subtitle language, frame size, anything they have
+    asked for). action="get" reads them; action="set" merges values into them. Read them at the start of every edit."""
+    p = os.path.join(HOME, "config.json"); c = json.load(open(p)) if os.path.exists(p) else {}
+    if action == "set":
+        c.update(values); os.makedirs(HOME, exist_ok=True); json.dump(c, open(p, "w"), ensure_ascii=False, indent=1)
+    return json.dumps(c, ensure_ascii=False, indent=1) if c else "no preferences saved yet"
+
+
+def main():
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()
