@@ -15,9 +15,9 @@ HOME = os.environ.get("VLOGKIT_HOME") or os.path.expanduser("~/.vlogkit")
 MAXOUT = 14000
 
 mcp = FastMCP("vlogkit", instructions=(
-    "Tools for editing a vlog from a folder of clips into a finished video with DaVinci Resolve: review footage "
+    "Tools for editing a vlog from a folder of clips into a finished video with DaVinci Resolve or CapCut: review footage "
     "(contact sheets, transcripts), register music (beat analysis), compile an edit script, render graphics, mix "
-    "audio stems, build the timeline in Resolve, render and verify. Start with project_init on the footage folder. "
+    "audio stems, build the timeline in Resolve (then render) or write a CapCut project, and verify the finished file. Start with project_init on the footage folder. "
     "Tools return text; pictures are returned as file paths to open with an image-reading tool. Work through the "
     "vlog-editor skill, which explains the order of steps and the edit-script language."))
 

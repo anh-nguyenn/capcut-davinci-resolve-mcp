@@ -1,7 +1,7 @@
 {
   "name": "vlogkit",
   "description": "Turn a folder of clips into a finished, creative vlog in DaVinci Resolve or CapCut: footage review, transcription, music on the beat, themed graphics, mixed audio, timeline or project build, render and checks. One skill (vlog-editor) plus an MCP server with the tools it uses.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": { "name": "anh-nguyenn" },
   "homepage": "https://github.com/anh-nguyenn/vlogkit",
   "repository": "https://github.com/anh-nguyenn/vlogkit",
