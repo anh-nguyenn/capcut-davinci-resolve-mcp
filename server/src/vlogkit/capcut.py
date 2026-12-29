@@ -16,7 +16,7 @@ touches CapCut's own index file.
 How the edit maps: pictures go on the main track with their own sound muted (the sound is in the
 stems, as with Resolve); layers and every caption or overlay go on overlay tracks; fades, push-ins,
 dissolves and dips are keyframes; freezes are stills; reversed shots are small pre-reversed files;
-looks are baked into small graded files only when asked (CapCut cannot load LUT files from a draft).
+colour looks are attached as .cube LUT files, which CapCut reads straight from their path.
 Times in a draft are microseconds.
 """
 import os, sys, json, uuid, time, subprocess
@@ -280,6 +280,7 @@ def _lanes(items):
 
 def build(name=None, subtitles="image"):
     from . import looks as LOOKS, resolve as R
+    L.check_built()
     E = json.load(open(L.DD + "/edl.json")); stems = json.load(open(L.DD + "/stems.json")); fps = E["fps"]
     jobs = {j["name"]: j for j in json.load(open(L.DD + "/gfx_jobs.json")).get("jobs", [])} if os.path.exists(L.DD + "/gfx_jobs.json") else {}
     us = lambda f: int(f * 1e6 / fps + 1e-6)
@@ -432,7 +433,8 @@ def build(name=None, subtitles="image"):
     v = app_version()
     if v and v.split(".")[0] not in ("9",):
         print(f"  NOTE this CapCut is version {v}; the project format was tested with 9.5")
-    print("Next: CapCut shows the project on its home screen at once (no restart). Open it, look it over, press Export (1080p, 30 fps, H.264),\n"
+    print("Next: CapCut shows the project on its home screen at once (no restart). Open it, look it over, press Export at the project's own size and frame rate\n"
+          f"({L.W}x{L.H}, {('%.2f' % fps).rstrip('0').rstrip('.')} fps, H.264: another frame rate makes render_verify's frame count wrong),\n"
           "then check the exported file with render_verify(folder, path=<the exported file>). Deleting the CapCut project and the media folder above removes everything this made.")
     return path
 
@@ -442,7 +444,7 @@ def status():
     print("project folder:", DRAFTS, "(found)" if os.path.isdir(DRAFTS) else "(missing: open CapCut once)")
     if os.path.isdir(DRAFTS):
         print("projects:", len([d for d in os.listdir(DRAFTS) if os.path.exists(os.path.join(DRAFTS, d, "draft_info.json"))]))
-    print("running:", "yes" if subprocess.run(["pgrep", "-x", "CapCut"], capture_output=True).returncode == 0 else "no (it does not need to be: the project appears when it starts)")
+    print("running:", "yes" if subprocess.run(["pgrep", "-x", "CapCut"], capture_output=True).returncode == 0 else "no (it does not need to be: CapCut reads its project folder when it starts; only the running case was tested)")
     print("media folder for projects made here:", media_root())
     print("Can do from outside: write a complete, editable project. Cannot: press Export, or use CapCut's own effects, filters, transitions and text templates\n"
           "(those are added by hand in the app).")

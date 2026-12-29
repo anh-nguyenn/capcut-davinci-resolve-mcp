@@ -8,7 +8,7 @@ advance a cursor along the timeline, with overlays, sound effects and narration 
 All positions returned by events are timeline frames; times you pass in are seconds in the source clip.
 See skills/vlog-editor/references/edit-script.md for the full reference with examples.
 """
-import json, os, bisect, hashlib, subprocess
+import json, os, bisect, hashlib, itertools, subprocess
 import numpy as np
 from . import lib as L
 
@@ -76,6 +76,8 @@ def CH(name, music=None, m0=0.0, look=None, snap=True, xf=1.2, mgain=0.0, bpm=10
             raise SystemExit('m0="continue" needs the previous chapter to use the same music track')
         m0 = p["m0"] + (st["cur"] - p["start"]) / FPS; xf = 0.0
     ch = {"name": name, "music": music, "m0": m0, "look": look, "snap": snap, "start": st["cur"], "xf": xf, "mgain": mgain}
+    if cont:
+        ch["cont"] = True                      # the audio step joins it to the previous chapter's stretch of music
     if music is not None:
         beats, info = L.beats(music); bpm = info.get("bpm_fit") or info.get("bpm")
         if not cont:
@@ -190,7 +192,11 @@ def _add(kind, cid, s, n, x=1.0, **o):
         raise SystemExit("start a chapter with CH(...) before adding pictures")
     if kind in "vfp":
         _check_clip(cid, kind)
-    look = o.pop("look", ch["look"]) if kind in "vfp" else None
+    if int(n) < 1:
+        raise SystemExit(f"the picture at {st['cur'] / FPS:.1f}s ({kind} {cid}) would be {int(n)} frames long: check its times")
+    look = o.pop("look", ch["look"])
+    if kind not in "vfp":
+        look = None                            # cards and animations are drawn in their final colours
     if kind in "vfp" and o.pop("fill", kind == "p") and "zoom" not in o and fillzoom(cid, kind) > 1.002:
         o["zoom"] = fillzoom(cid, kind)          # fill=True: crop to fill the frame instead of showing bars
     ev = _item(1, kind, cid, s, n, st["cur"], x, look, **o); ev["ch"] = ch["name"]; ev["i"] = st["n"]
@@ -204,14 +210,19 @@ def _add(kind, cid, s, n, x=1.0, **o):
     return ev
 
 
-def S(cid, a, b=None, pre=0.15, post=0.25, lvl=-16.0, duck=-9.0, **o):
+def S(cid, a, b=None, pre=0.15, post=0.25, lvl=-16.0, duck=-10.0, **o):
     """Sync sound bite: the picture with its own voice. a, b = source seconds, or a = words to find in
     the transcript (b = words that end it). lvl = voice loudness target, duck = dB the music drops."""
     _check_clip(cid)
     if not L.CLIPS[cid].get("audio", True):
         WARN.append(f"S({cid!r}): this clip has no sound, so the bite is silent")
+    if not isinstance(a, str) and b is None:
+        raise SystemExit(f"S({cid!r}, {a}): give the second at which the bite ends too (or words to find)")
     t0, t1 = (segspan(cid, a, b) if isinstance(a, str) else (a, b)); t0 = max(0, t0 - pre); t1 = min(L.clip_dur(cid) - 0.04, t1 + post)
-    s = fr(t0); n = fr(t1) - s; ev = _add("v", cid, s, n, **o)
+    s = fr(t0); n = fr(t1) - s
+    if n < 2:
+        raise SystemExit(f"S({cid!r}, {a!r}, {b!r}): nothing of that is inside the clip, which is {L.clip_dur(cid):.1f}s long")
+    ev = _add("v", cid, s, n, **o)
     BITES.append({"cid": cid, "t0": s / FPS, "dur": n / FPS, "at": ev["r"] / FPS, "lvl": lvl, "kind": "voice"})
     DUCK.append((ev["r"] / FPS, (ev["r"] + n) / FPS, duck)); return ev
 
@@ -239,12 +250,18 @@ def B(cid, t, n=2, x=1.0, amb=-31.0, stab=True, dur=None, **o):
 def VO(cid, t0, t1, lvl=-16.0, duck=-11.0, pre=0.1, post=0.2):
     """Voice-over: the sound of cid[t0:t1] starts at the cursor while other pictures play (add them
     afterwards). Returns its length in seconds."""
+    _check_clip(cid); asked = (t0, t1)
     t0 = max(0, t0 - pre); t1 = min(L.clip_dur(cid) - 0.04, t1 + post); a = st["cur"] / FPS
+    if t1 - t0 < 0.05:
+        raise SystemExit(f"VO({cid!r}, {asked[0]}, {asked[1]}): nothing of that is inside the clip, which is {L.clip_dur(cid):.1f}s long")
     BITES.append({"cid": cid, "t0": t0, "dur": t1 - t0, "at": a, "lvl": lvl, "kind": "voice"}); DUCK.append((a, a + t1 - t0, duck)); return t1 - t0
 
 
 def F(cid, t, n=4, dur=None, **o):
     """Freeze frame of cid at t seconds for n beats (or dur seconds)."""
+    _check_clip(cid); last = max(0.0, L.clip_dur(cid) - 0.1)
+    if t > last:
+        WARN.append(f"F({cid}@{t}): past the end of the clip ({L.clip_dur(cid):.1f}s), its last frame is used"); t = last
     return _add("f", cid, fr(t), _len(n, dur, 20), **o)
 
 
@@ -285,11 +302,20 @@ def place(rect, cx=None, cy=None, zf=1.0, rot=None):
 
 def LAY(cid, t, trk=2, r=None, n=None, x=1.0, look="ch", kind="v", amb=None, **props):
     """Extra picture layer (track 2-4) over the last picture event, or at frame r for n frames."""
-    last = [e for e in V if e["trk"] == 1][-1]; r = last["r"] if r is None else r; n = last["n"] if n is None else n
+    if st["ch"] is None:
+        raise SystemExit("start a chapter with CH(...) before adding pictures")
+    if kind in "vfp":
+        _check_clip(cid, kind)
+    base = [e for e in V if e["trk"] == 1]
+    if not base and (r is None or n is None):
+        raise SystemExit("LAY() goes over the last picture event: add one first, or give r= and n=")
+    r = base[-1]["r"] if r is None else r; n = base[-1]["n"] if n is None else n
     if look == "ch":
         look = st["ch"]["look"]
     if props.pop("fill", False) and "zoom" not in props:
         props["zoom"] = fillzoom(cid, kind)
+    if kind == "v" and t + n / FPS * abs(x) > L.clip_dur(cid) + 0.05:
+        WARN.append(f"LAY {cid}@{t}: source too short for {n / FPS * abs(x):.1f}s at speed {x}")
     ev = _item(trk, kind, cid, fr(t) if kind != "p" else 0, n, r, x, look if kind in "vfp" else None, **props)
     if amb is not None and kind == "v" and x == 1.0:
         BITES.append({"cid": cid, "t0": fr(t) / FPS, "dur": n / FPS, "at": r / FPS, "lvl": amb, "kind": "amb"})
@@ -330,13 +356,16 @@ def finish(fade_out=0.8):
     last = [e for e in V if e["trk"] == 1][-1]
     if fade_out and "fade" not in last:
         last["fade"] = [0, min(last["n"] // 2, fr(fade_out))]
-    for trk in sorted({o["trk"] for o in OV}):          # overlays that collide on a track move to a spare one
-        last = -1
-        for o in sorted([o for o in OV if o["trk"] == trk], key=lambda o: o["r"]):
-            if o["r"] < last:
-                o["trk"] = 9 if trk != 9 else 10; WARN.append(f"overlay moved to V{o['trk']}: {o['png']} @{o['r']}")
-            else:
-                last = o["r"] + o["n"]
+    spans = {}; moved = []                              # track -> [(start, end)] of the overlays that stay on it
+    for o in sorted(OV, key=lambda o: o["r"]):
+        if spans.get(o["trk"]) and o["r"] < spans[o["trk"]][-1][1]:
+            moved.append(o)
+        else:
+            spans.setdefault(o["trk"], []).append((o["r"], o["r"] + o["n"]))
+    for o in moved:                                     # overlays that collide on a track move to the first spare one (9, 10, ...) with room
+        a, b = o["r"], o["r"] + o["n"]
+        o["trk"] = next(t for t in itertools.count(9) if all(b <= s or a >= e for s, e in spans.get(t, [])))
+        spans.setdefault(o["trk"], []).append((a, b)); WARN.append(f"overlay moved to V{o['trk']}: {o['png']} @{o['r']}")
     for trk in (2, 3, 4):
         last = -1
         for e in sorted([e for e in V if e["trk"] == trk], key=lambda e: e["r"]):
@@ -374,6 +403,11 @@ def finish(fade_out=0.8):
             except SystemExit:
                 WARN.append(f"look {lk!r} has not been made yet (looks_make), the build would stop on it")
         th = _gfx.load_theme(st["theme"], st["opts"]); kinds = set(getattr(th, "KINDS", {}))
+        made = {g["name"] for g in GFX} | {j["name"] for j in getattr(th, "EXTRA", [])} | {a["name"] for a in ANIMS}
+        for o in OV:                                         # ova("white", ...) in a theme without that asset, a typo, a file not there yet
+            if o["png"] not in made and not os.path.exists(os.path.join(L.GFX_OUT, f"{o['png']}.{o.get('ext', 'png')}")):
+                WARN.append(f"overlay asset {o['png']!r} is not made by theme {st['theme']!r} and is not a file in the graphics folder: "
+                            f"the build would stop on it (theme_kinds lists each theme's always-rendered assets)")
         for g in GFX:
             if kinds and g["kind"] not in kinds:
                 WARN.append(f"theme {st['theme']!r} has no graphic kind {g['kind']!r} (it has: {', '.join(sorted(kinds))})")

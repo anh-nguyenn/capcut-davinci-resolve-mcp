@@ -54,7 +54,7 @@ seconds, snapped to the nearest beat), and the colour look of its footage.
 ## Picture events
 
 ```python
-S(cid, a, b=None, pre=0.15, post=0.25, lvl=-16.0, duck=-9.0, **props)
+S(cid, a, b=None, pre=0.15, post=0.25, lvl=-16.0, duck=-10.0, **props)
 ```
 **Sync bite**: picture with its own sound, voices up. `a, b` are source seconds, or words to find
 in what was said: `S("012", "so hungry", "let's go")` runs from the word "so" to the word "go";
@@ -62,7 +62,8 @@ with only `a`, it runs to the end of that sentence. Matching ignores case and pu
 words must be the transcript's own (numbers too: "10", not "ten"). The compile report lists every
 bite with the words it holds: read it.
 `pre`/`post` pad the cut so words are not clipped; take times from `transcript_words` and cut at
-the `‖` pauses. `duck` is how far the music drops (dB) under this voice; `lvl` the voice loudness.
+the `‖` pauses. `duck` is how far the music drops (dB) under this voice, never less than 10 dB (a value closer
+to 0 is treated as -10); `lvl` is the voice loudness.
 
 ```python
 B(cid, t, n=2, x=1.0, amb=-31.0, stab=True, dur=None, **props)

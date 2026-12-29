@@ -27,6 +27,8 @@ def prep_clip(cid):
           f"pad={TW}:{TH}:(ow-iw)/2:(oh-ih)/2")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f, "-an", "-vf", vf, "-q:v", "5", os.path.join(ov, "%03d.jpg")],
                    stdin=subprocess.DEVNULL)
+    if not glob.glob(os.path.join(ov, "*.jpg")):            # nothing could be read: not prepared, so it is tried again and reported
+        return cid, None
     open(os.path.join(ov, "meta.txt"), "w").write(f"{step} {d}")
     return cid, True
 
@@ -61,6 +63,9 @@ def main():
     with ThreadPoolExecutor(6) as ex:
         done = list(ex.map(prep_clip, ids))
     print(f"prepared {sum(1 for _, new in done if new)} new clips of {len(ids)}", flush=True)
+    bad = [cid for cid, new in done if new is None]
+    if bad:
+        print("NO PICTURE COULD BE READ from these clips, so they are missing from the sheets (damaged file, unsupported format, full disk?): " + ", ".join(bad), flush=True)
     sheets()
     print("PREP DONE: each sheet cell is labelled 'clip-id seconds'; a red label marks the first frame of a clip (with its length).")
 

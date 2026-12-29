@@ -9,7 +9,7 @@ usage: python -m vlogkit.music add <audio file> [id] [--title T] [--source URL] 
 With --keep the file is also copied into the library, so later videos can reuse it without the internet;
 the library remembers title, source and licence so credits can be written when a video is posted.
 """
-import os, re, sys, json, shutil, subprocess, argparse
+import os, re, sys, json, shutil, filecmp, subprocess, argparse
 from . import lib as L
 
 LIB = os.path.join(L.HOME, "music")
@@ -39,6 +39,10 @@ def add(path, mid=None, keep=False, **meta):
     mid = mid or re.sub(r"[^a-z0-9]+", "", os.path.splitext(os.path.basename(path))[0].lower())[:16] or "track"
     if keep and not path.startswith(LIB + os.sep):
         os.makedirs(LIB, exist_ok=True); dst = os.path.join(LIB, mid + os.path.splitext(path)[1].lower())
+        held = catalog().get(mid, {}).get("file")           # an id names one track in the library, for every video
+        if (held and held != os.path.basename(dst)) or (os.path.exists(dst) and not filecmp.cmp(path, dst, shallow=False)):
+            raise SystemExit(f"the music library already holds a different track under the id '{mid}' ({os.path.join(LIB, held or os.path.basename(dst))}). "
+                             f"Register this file under another id (music_library lists the ids in use).")
         if not os.path.exists(dst):
             shutil.copy2(path, dst)
         path = dst

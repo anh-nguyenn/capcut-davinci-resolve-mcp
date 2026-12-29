@@ -18,9 +18,10 @@ Hard-won rule: Resolve keeps what it knows about a media file by path. Replace a
 imported and it goes on using the old length. So every build writes its graphics and stems under new
 names (the build tag), and the tag advances after each successful build.
 """
-import os, sys, json, glob, shutil, time
+import os, re, sys, json, glob, shutil, time
 from fractions import Fraction
 from . import lib as L
+from .project import next_tag
 
 LUA_DIR = os.path.join(L.DD, "lua")
 ROW_LIMIT = 16000        # characters of row data per chunk
@@ -71,12 +72,14 @@ def run_lua(code, timeout=120):
 # ---------------------------------------------------------------- rows
 def photo_assets(E):
     """Photos go to the graphics folder under letters-only names (Resolve would merge IMG_0001, IMG_0002 into an
-    image sequence) with the camera's rotation applied. Returns {photo id: asset name}."""
+    image sequence) with the camera's rotation applied. Returns {photo id: asset name}. The name is made from the
+    photo's id, which never changes: a name made from its place in the list would pass to another photo when one
+    is added or removed, and the copy already there (and in Resolve) would be shown in its place."""
     from PIL import Image, ImageOps
     out = {}
     for e in E["v"]:
         if e["k"] == "p" and e["cid"] not in out:
-            i = sorted(L.PHOTOS).index(e["cid"]); name = "photo" + chr(97 + i // 676) + chr(97 + (i // 26) % 26) + chr(97 + i % 26)
+            name = "still" + "".join(chr(97 + int(c)) if c.isdigit() else c for c in e["cid"][1:])      # p012 -> stillabc
             dst = os.path.join(L.GFX_OUT, name + ".jpg")
             if not os.path.exists(dst):
                 os.makedirs(L.GFX_OUT, exist_ok=True); ImageOps.exif_transpose(Image.open(L.PHOTOS[e["cid"]])).convert("RGB").save(dst, quality=95)
@@ -218,16 +221,6 @@ def save_state(**kw):
     p = os.path.join(L.DD, "project.json"); j = json.load(open(p)); j.update(kw); json.dump(j, open(p, "w"), ensure_ascii=False, indent=1)
 
 
-def next_tag(tag):
-    n = 0
-    for ch in tag:
-        n = n * 26 + (ord(ch) - 96)
-    n += 1; out = ""
-    while n:
-        n, r = divmod(n - 1, 26); out = chr(97 + r) + out
-    return out
-
-
 def survey(want):
     """What is open in Resolve, and whether it already holds this folder's footage."""
     probe = llist(list(L.FILES[c] for c in list(L.PROJECT["clips"])[:6]))
@@ -283,6 +276,7 @@ return o""", 60)
 
 
 def plan(pname, tlname):
+    L.check_built()
     E = json.load(open(L.DD + "/edl.json")); stems = json.load(open(L.DD + "/stems.json"))
     photos = photo_assets(E); base, lay, ovs, code = make_rows(E, photos)
     gbin, abin = f"{tlname} - Graphics", f"{tlname} - Audio"; pre = prelude(pname, tlname)
@@ -324,7 +318,7 @@ local tl = mediaPool:CreateEmptyTimeline(TLNAME); if not tl then return {{error=
 project:SetCurrentTimeline(tl)
 for i = 2, {nv} do tl:AddTrack("video") end
 for i = 2, {na} do tl:AddTrack("audio", "stereo") end
-for i, n in ipairs({llist(VNAMES[i] for i in range(1, nv + 1))}) do tl:SetTrackName("video", i, n) end
+for i, n in ipairs({llist(VNAMES.get(i, "Extra " + chr(56 + i)) for i in range(1, nv + 1))}) do tl:SetTrackName("video", i, n) end
 for i, n in ipairs({llist(anames)}) do tl:SetTrackName("audio", i, n) end
 project:RefreshLUTList()
 return {{start=tl:GetStartFrame(), video_tracks=tl:GetTrackCount("video"), audio_tracks=tl:GetTrackCount("audio")}}""", 120))
@@ -370,6 +364,15 @@ return {{stems=res, video_items=tracks, endFrame=tl:GetEndFrame() - s, expected=
             "graphics": len(gfiles), "stems": len(afiles), "chunks": [f[0] for f in files]}
     json.dump(info, open(os.path.join(LUA_DIR, "plan.json"), "w"), ensure_ascii=False, indent=1)
     return info, files
+
+
+def planned_name(built):
+    """Timeline name for a build planned without the bridge (the timelines in Resolve cannot be listed from here):
+    the title, or the version after the timeline built last, so a rebuild does not ask for a name that is taken."""
+    if built == L.TITLE:
+        return f"{L.TITLE} v2"
+    m = re.fullmatch(re.escape(L.TITLE) + r" v(\d+)", built or "")
+    return f"{L.TITLE} v{int(m.group(1)) + 1}" if m else L.TITLE
 
 
 def mark_built():
@@ -456,7 +459,7 @@ def main():
     cmd = a[0] if a else "plan"
     if cmd == "plan":
         st = state(); pname = want or st.get("resolve_project") or L.TITLE
-        info, files = plan(pname, a[1] if len(a) > 1 else L.TITLE)
+        info, files = plan(pname, a[1] if len(a) > 1 else planned_name(st.get("timeline")))
         print(f"planned for Resolve project '{info['project']}', timeline '{info['timeline']}'. Run each file's contents with the davinci run_lua tool, in this order, "
               f"stopping at the first result that has an 'error' field; then run: resolve built")
         for p, to, n in files:

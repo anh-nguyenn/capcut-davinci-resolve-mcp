@@ -188,9 +188,9 @@ def make(name):
 def ensure(name, out_dir=None):
     """Path of the sound `name`: the user's own file if present, else the synthesized one (made on first use)."""
     from . import lib as L
-    for ext in (".wav", ".mp3", ".m4a", ".flac"):
+    for ext in ("", ".wav", ".mp3", ".m4a", ".flac"):         # "" = the script named the file with its extension (the compile accepts that)
         own = os.path.join(L.SRC, "sfx", name + ext)
-        if os.path.exists(own):
+        if os.path.isfile(own):
             return own
     if name not in GEN:
         raise SystemExit(f"unknown sound effect '{name}'. Available: {', '.join(sorted(GEN))}")

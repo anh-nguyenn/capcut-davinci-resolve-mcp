@@ -70,10 +70,15 @@ def _html(theme, j, height, out_dir):
         return out
     with open(hp, "w") as f:
         f.write(doc)
+    if os.path.exists(out):
+        os.remove(out)          # if Chrome fails now, the picture is missing (and reported), not the previous text under this name
     prof = f"{L.DD}/chrome_prof_{int(hashlib.md5(j['name'].encode()).hexdigest(), 16) % 4}"
-    subprocess.run([chrome(), "--headless=new", "--disable-gpu", "--hide-scrollbars", f"--user-data-dir={prof}", "--default-background-color=00000000",
-                    f"--window-size=1920,{height}", "--force-device-scale-factor=1", f"--screenshot={out}",
-                    "file://" + urllib.parse.quote(hp)], capture_output=True)
+    try:
+        subprocess.run([chrome(), "--headless=new", "--disable-gpu", "--hide-scrollbars", f"--user-data-dir={prof}", "--default-background-color=00000000",
+                        f"--window-size=1920,{height}", "--force-device-scale-factor=1", f"--screenshot={out}",
+                        "file://" + urllib.parse.quote(hp)], capture_output=True, timeout=180)
+    except subprocess.TimeoutExpired:
+        pass
     return out
 
 
@@ -123,6 +128,8 @@ def render_all(only=()):
     with ThreadPoolExecutor(4) as ex:
         list(ex.map(work, groups.values()))
     missing = [j["name"] for j in jobs if not os.path.exists(os.path.join(L.GFX_OUT, j["name"] + ".png"))]
+    if not only and not missing:
+        open(os.path.join(G, "rendered"), "w").write(str(len(jobs)))       # lib.check_built compares its time with the edit list's
     print(f"{len(jobs)} graphics with theme '{spec['theme']}' -> {L.GFX_OUT} | missing: {missing}")
     return missing
 

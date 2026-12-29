@@ -1,0 +1,29 @@
+name: smoke test
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install ffmpeg
+        run: brew install ffmpeg
+      - name: Run the pipeline on generated footage (no Resolve or CapCut needed)
+        run: bash server/tests/smoke.sh
+      - name: The README's tool count matches the server
+        run: |
+          listed=$(cd server && uv run -q python tests/call.py list | tail -1 | grep -o '^[0-9]*')
+          claimed=$(grep -o 'MCP server with [0-9]* tools' README.md | grep -o '[0-9]*')
+          echo "server lists $listed tools, README says $claimed"
+          test "$listed" = "$claimed"

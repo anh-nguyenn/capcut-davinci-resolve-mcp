@@ -9,12 +9,13 @@ Music sets the pace of every cut, so choose it before writing the edit.
 2. **The user's library.** `music_library()` lists tracks kept from earlier videos with tempo,
    mood, licence and how often each was used. Prefer tracks used least. Do not reuse the tracks of
    the previous video: a series where every episode has the same song feels like one long video.
-3. **Free-to-use music you find.** Sources that publish clear terms: Pixabay Music, Mixkit, the
-   YouTube Audio Library, Free Music Archive and Incompetech (Creative Commons; many need a credit
-   line), Uppbeat's free tier (credit needed). For each track record the title, artist, page URL
-   and licence as stated on the page that day. Licence terms change and you are reading them as a
-   visitor, so tell the user to check them before posting publicly, and pass on any credit line
-   the licence asks for.
+3. **Free-to-use music you find.** Look for libraries that publish clear terms (Creative Commons
+   archives and free stock-music sites; many tracks need a credit line). Before fetching a file
+   yourself, read the site's terms: many forbid automated downloading or need the user's own
+   sign-in. For those, give the user the link and what to look for, and they put the file in
+   `music/`. For each track record the title, artist, page URL and licence as stated on the page
+   that day. Licence terms change and you are reading them as a visitor, so tell the user to
+   check them before posting publicly, and pass on any credit line the licence asks for.
 
 Never use commercial songs, or music ripped from videos or streaming services: the video would be
 muted or taken down, and it is someone else's work.

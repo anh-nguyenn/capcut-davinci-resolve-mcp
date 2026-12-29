@@ -135,6 +135,18 @@ def save_audio(path, x, sr=SR):
     p.stdin.write(x.astype(np.float32).tobytes()); p.stdin.close(); p.wait()
 
 
+def check_built():
+    """Stop a build when the graphics or the stems were made for an earlier compile: they share file names with
+    the new edit, so it would be built with the old captions and out-of-sync sound, and nothing would say so."""
+    edl = os.path.join(DD, "edl.json")
+    if not os.path.exists(edl):
+        raise SystemExit("no compiled edit yet: run edit_build first")
+    for what, p in (("graphics", os.path.join(DD, "gfx", "rendered")), ("audio stems", os.path.join(DD, "stems.json"))):
+        if not os.path.exists(p) or os.path.getmtime(p) < os.path.getmtime(edl):
+            raise SystemExit(f"the {what} are older than the compiled edit (it was compiled again without rendering them): "
+                             f"run edit_build, then build")
+
+
 # ---------------- music registered for this project (see music.py)
 def music_index():
     p = os.path.join(DD, "music", "index.json")

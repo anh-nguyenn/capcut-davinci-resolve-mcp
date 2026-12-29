@@ -60,7 +60,8 @@ There is no way to pull frames out of CapCut. Choose by what you have:
 
 ## Exporting
 
-Someone has to press Export in CapCut (top right; 1080p, 30 fps, H.264 matches the edit). You may
+Someone has to press Export in CapCut (top right), at the project's own resolution and frame rate
+(`capcut_build` prints them) and H.264; another frame rate makes `render_verify`'s frame count wrong. You may
 press it with computer-use tools if the user agrees. Two things to expect:
 
 - CapCut may answer with a sign-in or an upgrade screen ("Unlimited export" was a Pro feature on

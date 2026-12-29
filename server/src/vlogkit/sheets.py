@@ -12,13 +12,17 @@ from PIL import Image, ImageDraw
 from . import lib as L
 
 
-def grab(path, t, w, h, extra=""):
+def grab(path, t, w, h, extra="", cwd=None, failed=None):
+    """One frame as a picture. A frame that cannot be read comes back as a dark red tile; pass a list as `failed`
+    to be told (the path is appended)."""
     vf = f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2" + extra
     raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0, t):.3f}", "-i", path, "-frames:v", "1", "-vf", vf, "-f", "image2pipe",
-                          "-vcodec", "mjpeg", "-pix_fmt", "yuvj420p", "-"], capture_output=True).stdout
+                          "-vcodec", "mjpeg", "-pix_fmt", "yuvj420p", "-"], capture_output=True, cwd=cwd).stdout
     try:
         return Image.open(io.BytesIO(raw)).convert("RGB")
     except Exception:
+        if failed is not None:
+            failed.append(path)
         return Image.new("RGB", (w, h), (40, 0, 0))
 
 
@@ -62,6 +66,8 @@ def story(first=None, last=None):
     E = json.load(open(L.DD + "/edl.json")); FPS = E["fps"]; w, h = 320, 180
     evs = [e for e in E["v"] if e["trk"] == 1]
     if first is not None:
+        if last is None or last < 0:                            # only the first index given: from there to the end
+            last = max([e["i"] for e in evs] + [first])
         evs = [e for e in evs if first <= e["i"] <= last]
 
     def one(e):
@@ -106,8 +112,13 @@ def look(out, specs):
     from . import looks
     w, h = 384, 216; top = []; bot = []
     for spec in specs:
-        name, cid, t = spec.split(":"); lut = looks.cube_path(name)
-        a = grab(L.FILES[cid], float(t), w, h); b = label(grab(L.FILES[cid], float(t), w, h, f",lut3d=file='{lut}'"), f"{name} {cid}@{t}")
+        name, rest = spec.split(":", 1); cid, t = rest.rsplit(":", 1); lut = looks.cube_path(name)     # the clip may be "alias:012"
+        # the LUT is named by its bare file name, with ffmpeg started in its folder: a path with an apostrophe or a
+        # colon would otherwise have to be escaped for the filter, and a failure there used to pass as a red tile
+        bad = []; a = grab(L.FILES[cid], float(t), w, h)
+        b = label(grab(L.FILES[cid], float(t), w, h, f",lut3d=file={os.path.basename(lut)}", cwd=os.path.dirname(lut), failed=bad), f"{name} {cid}@{t}")
+        if bad:
+            print(f"FAILED to grade {spec}: ffmpeg could not apply {lut}")
         top.append(a); bot.append(b)
     sheet = Image.new("RGB", (len(top) * w, 2 * h))
     for i, (a, b) in enumerate(zip(top, bot)):
@@ -121,7 +132,7 @@ def main():
         raise SystemExit(__doc__)
     if a[0] == "strip": strip(a[1], a[2:])
     elif a[0] == "dense": dense(float(a[1]), a[2:])
-    elif a[0] == "story": story(*(int(x) for x in a[1:3])) if len(a) > 2 else story()
+    elif a[0] == "story": story(*(int(x) for x in a[1:3])) if len(a) > 1 else story()
     elif a[0] == "look": look(a[1], a[2:])
     else: raise SystemExit(__doc__)
 

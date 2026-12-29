@@ -1,0 +1,23 @@
+name: Something went wrong
+description: A tool failed, a build looked wrong, or the docs sent you the wrong way.
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened
+      description: What you asked for, what you expected, what you got. Paste the tool's output if there is any. Remove personal paths and names first.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Editor and version
+      placeholder: DaVinci Resolve 21.2 free / CapCut 9.5
+  - type: input
+    attributes:
+      label: Mac and macOS
+      placeholder: Apple Silicon, macOS 26.1
+  - type: textarea
+    attributes:
+      label: Output of the setup check
+      description: Ask Claude to "check the vlogkit setup" and paste what it prints.
+      render: text

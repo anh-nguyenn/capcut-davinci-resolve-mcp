@@ -1,6 +1,6 @@
 ---
 name: vlog-editor
-description: Edit a folder of video clips into a finished, creative vlog in DaVinci Resolve or CapCut - story, music cut on the beat, cute captions and subtitles, effects, colour looks, mixed sound, rendered and checked. Use this whenever the user points at a folder of clips or footage and wants a video out of it - a travel vlog, daily vlog, trip day, recap, montage, reel, "edit my videos", "make a video from this folder", "do the next day", "make it longer / shorter / funnier", or asks to redo or restyle a video made this way - even if they never say "vlog", "Resolve" or "CapCut". Also use it to continue a series, so each episode gets a different concept.
+description: Edit a folder of video clips into a finished, creative vlog in DaVinci Resolve or CapCut - story, music cut on the beat, captions and subtitles, effects, colour looks, mixed sound, rendered and checked. Use this whenever the user points at a folder of clips or footage and wants a video made from it - a travel vlog, daily vlog, trip day, recap, montage, "edit my videos", "make a video from this folder", "do the next day" - even if they never say "vlog", "Resolve" or "CapCut". Also use it to change a video made this way (longer, shorter, funnier, another style) and to continue a series, so each episode gets a different concept. Not for editing text, code or single images.
 ---
 
 # Vlog editor
@@ -30,8 +30,9 @@ empty, there is no music anywhere and you may not download any).
   that before writing one.
 
 If the vlogkit tools are missing, the plugin is not installed or its server did not start; say so
-and point at the README. Every step also exists as a command (`uv run --project <plugin>/server
-vlogkit <folder> <step>`), which is fine as a fallback.
+and point at the README. When a tool fails for a reason that looks like setup (no ffmpeg, no
+bridge, no Chrome, no CapCut folder), call `setup_check`: it lists what is present and missing. Every step except transcription also exists as a command (`uv run
+--project <plugin>/server vlogkit <folder> <step>`), which is fine as a fallback.
 
 What the user's folder looks like, and what you add to it:
 
@@ -45,7 +46,8 @@ My day/
   notes.txt             optional: anything they want you to know (title, who, where, mood, what to skip)
   edit assets/          yours: edit.py, graphics, audio stems (kept, so the timeline stays editable)
   export/               yours: the finished video
-  .vlogkit/             yours: working files (safe to delete afterwards)
+  .vlogkit/             yours: transcripts, caches and the record of what was built (keep it while
+                        the video may still be re-edited)
 ```
 
 Never modify, move, rename or delete the user's clips. Never delete or change timelines, bins or
@@ -135,7 +137,8 @@ Then write `<folder>/edit assets/edit.py` and loop:
    moment missing? Captions over a face? (Layers, looks and zooms on clips only show in the
    editor: check those in step 6.)
 4. Fix the script and build again. Two or three rounds is normal. `storyboard`, `resolve_build`
-   and `capcut_build` always use whatever was compiled last.
+   and `capcut_build` use the edit as `edit_build` last made it; after a bare `edit_compile` the
+   two builds refuse to run until `edit_build` has rendered that edit's graphics and sound.
 
 ### 6. Build in the editor and review
 
@@ -176,6 +179,8 @@ Then tell the user, briefly and plainly:
 - what you could not judge: you cannot hear, so how the music and effects sound is unheard;
   subtitles come from an automatic transcript and your translation;
 - anything you made up for the bit (invented statistics, joke captions presented as facts);
+- if you used the narrator: it is a macOS system voice, which Apple licenses for personal,
+  non-commercial use only, so it should be re-recorded or muted before the video is published;
 - what you changed on their machine: the Resolve project and timeline or the CapCut project and
   its media folder, the new folders.
 
@@ -224,6 +229,9 @@ You are editing someone's real life, and the result may be posted. By default:
   wrong): `references/resolve.md`.
 - CapCut trouble (project not listed, "media not found", Export asks for Pro or a sign-in, things
   that look different from Resolve): `references/capcut.md`.
+- The user wants a vertical or square video: only 16:9 works for now (the bundled themes draw
+  1920x1080 pictures, and `project_init` warns about any other `size`). Say so and offer 16:9
+  instead of building one with captions that do not fit.
 - Little disk space: renders need roughly 90 MB per minute of video at 1080p, plus animations.
   Check before rendering and tell the user if it will not fit.
 

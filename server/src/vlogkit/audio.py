@@ -26,7 +26,10 @@ def loud(x):
     return 10*np.log10(g.mean())-0.69
 def softclip(x,thr=0.35,ceil=0.5):
     a=np.abs(x); over=a>thr; y=x.copy(); y[over]=np.sign(x[over])*(thr+(ceil-thr)*np.tanh((a[over]-thr)/(ceil-thr))); return y
-CH=E["chapters"]
+CH=[]                                   # stretches of music: a chapter that continues the previous chapter's track (m0="continue") is part of its stretch
+for c in E["chapters"]:
+    if c.get("cont") and CH and CH[-1]["music"]==c["music"] and CH[-1]["end"]==c["start"]: CH[-1]["end"]=c["end"]
+    else: CH.append(dict(c))
 # ---------------- music
 music=np.zeros((N,2))
 for i,c in enumerate(CH):
@@ -36,8 +39,10 @@ for i,c in enumerate(CH):
     path=L.music_path(c["music"]); dur=(s1-s0)+pre+post
     x=L.load_audio(path,ss=c["m0"]-pre,t=dur)
     I,_=L.lufs(["-ss",f"{c['m0']:.2f}","-t",f"{min(s1-s0,90):.2f}","-i",path]); g=db(MUSIC_LUFS-I+c.get("mgain",0.0)); x=x*g
-    n_in=int((pre*2 if prev else 0.03)*SR); n_out=int((post*2 if nxt else (2.8 if last else 1.2))*SR); n_out=min(n_out,len(x)//2)
-    env=np.ones(len(x)); env[:n_in]=np.sin(0.5*np.pi*smooth(n_in)) if prev else smooth(n_in); env[-n_out:]*=(np.cos(0.5*np.pi*smooth(n_out)) if nxt else 1-smooth(n_out))
+    n_in=int((pre*2 if prev else 0.03)*SR); n_out=int((post*2 if nxt else (2.8 if last else 1.2))*SR); n_in=min(n_in,len(x)); n_out=min(n_out,len(x)//2)
+    env=np.ones(len(x))
+    if n_in: env[:n_in]=np.sin(0.5*np.pi*smooth(n_in)) if prev else smooth(n_in)
+    if n_out: env[-n_out:]*=(np.cos(0.5*np.pi*smooth(n_out)) if nxt else 1-smooth(n_out))
     a=int(round((s0-pre)*SR)); b=min(N,a+len(x)); music[a:b]+=(x*env[:,None])[:b-a]
     print(f"music {c['name']:<9} {c['music']} LUFS {I:.1f} gain {20*np.log10(g):+.1f} dB  len {len(x)/SR:.1f}s")
 CR=200; nE=N*CR//SR+2; env_db=np.zeros(nE); merged=[]

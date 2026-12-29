@@ -7,7 +7,7 @@ Clips are taken in natural file-name order ("2.mp4" before "10.mp4"). When every
 with a different number, that number is the clip id ("007"); otherwise ids are 001, 002, ... in
 order. Ids never change once assigned, so adding clips later keeps existing edits valid.
 """
-import os, re, sys, json, subprocess, argparse
+import os, re, sys, json, glob, hashlib, subprocess, argparse
 from fractions import Fraction
 from concurrent.futures import ThreadPoolExecutor
 
@@ -70,6 +70,30 @@ def probe(path):
     return out
 
 
+def next_tag(tag):
+    """a -> b, ..., z -> aa"""
+    n = 0
+    for ch in tag:
+        n = n * 26 + (ord(ch) - 96)
+    n += 1; out = ""
+    while n:
+        n, r = divmod(n - 1, 26); out = chr(97 + r) + out
+    return out
+
+
+def first_state(src):
+    """Build state for a folder without a project file. The workspace may have been deleted after earlier builds
+    while their stems and graphics are still in "edit assets" and in Resolve: start after the build tags found in
+    the stem names, so no generated file is written again under a name Resolve has already imported."""
+    tags = set()
+    for f in glob.glob(os.path.join(glob.escape(src), "edit assets", "audio", "*")):
+        m = re.search(r" - (?:music \(ducked\)|original audio|sound effects|narrator) ([a-z]+)\.(?:flac|wav)$", os.path.basename(f))
+        if m:
+            tags.add(m.group(1))
+    tags = sorted(tags, key=lambda t: (len(t), t))
+    return {"tag": next_tag(tags[-1]) if tags else "a", "imported": tags}
+
+
 def assign_ids(names, existing, digits=3):
     """existing: {file: id}. Returns {file: id} for all names, keeping existing ids."""
     if not names:
@@ -107,7 +131,8 @@ def init(src, title=None, fps=None, size=None, language=None, sources=None):
     pics = [n for n in names if n.lower().endswith(PHOTO_EXT)]
     with ThreadPoolExecutor(8) as ex:
         meta = dict(zip(vids, ex.map(lambda n: probe(os.path.join(src, n)), vids)))
-    bad = [n for n in vids if not meta[n]]
+    bad = [n + " (could not be read)" for n in vids if not meta[n]]
+    bad += [n + " (HEIC photo: export it as JPG or PNG to use it)" for n in names if n.lower().endswith((".heic", ".heif"))]
     vids = [n for n in vids if meta[n]]
     ids = assign_ids(vids, {c["file"]: cid for cid, c in old.get("clips", {}).items()})
     clips = {ids[n]: dict(file=n, **meta[n]) for n in vids}
@@ -136,14 +161,16 @@ def init(src, title=None, fps=None, size=None, language=None, sources=None):
     else:
         w, h = old.get("width") or cfg.get("width") or 1920, old.get("height") or cfg.get("height") or 1080
     title = title or old.get("title") or os.path.basename(src.rstrip("/"))
-    slug = old.get("slug") or (re.sub(r"[^a-z0-9]+", "", title.lower())[:20] or "vlog")
+    # the slug names this project's files in places every project shares (Resolve's LUT folder, the CapCut media
+    # folder), so two folders with the same title ("Day 1" of two trips) must not get the same one
+    slug = old.get("slug") or (re.sub(r"[^a-z0-9]+", "", title.lower())[:20] or "vlog") + "-" + hashlib.md5(src.encode()).hexdigest()[:6]
     srcs = dict(old.get("sources", {}))
     for s in sources or []:
         a, d = s.split("=", 1); srcs[a] = os.path.abspath(d)
     proj = {"title": title, "slug": slug, "fps": fps, "width": w, "height": h,
             "language": language or old.get("language") or cfg.get("language") or "auto",
             "clips": clips, "photos": photos, "sources": srcs,
-            "state": old.get("state") or {"tag": "a", "imported": []}}
+            "state": old.get("state") or first_state(src)}
     for k in ("theme", "resolve_project", "timeline"):
         if k in old:
             proj[k] = old[k]
@@ -155,6 +182,9 @@ def summary(proj, bad=()):
     c = proj["clips"]; tot = sum(x["dur"] for x in c.values())
     lines = [f'project "{proj["title"]}": {len(c)} clips, {tot/60:.1f} min of footage, {len(proj["photos"])} photos; '
              f'timeline {proj["width"]}x{proj["height"]} at {float(Fraction(proj["fps"])):.3f} fps; speech language: {proj["language"]}']
+    if abs(proj["width"] * 9 - proj["height"] * 16) > 16:
+        lines.append(f'WARNING: {proj["width"]}x{proj["height"]} is not 16:9. The bundled themes draw 1920x1080 pictures, so captions, cards and '
+                     f'animations will not fit this frame. Only 16:9 is supported for now: use a 16:9 size')
     if proj["photos"]:
         lines.append("photos (open the files to look at them): " + "; ".join(f'{pid} = {p["file"]} {p.get("w", "?")}x{p.get("h", "?")}' for pid, p in sorted(proj["photos"].items())[:60]))
     ids = sorted(c)
@@ -173,7 +203,7 @@ def summary(proj, bad=()):
     if mute:
         lines.append("clips without sound: " + ", ".join(mute))
     if bad:
-        lines.append("unreadable files skipped: " + ", ".join(bad))
+        lines.append("files skipped: " + ", ".join(bad))
     lines.append("clips: " + "  ".join(f'{cid}={x["file"]}({x["dur"]:.0f}s)' for cid, x in c.items()))
     return "\n".join(lines)
 

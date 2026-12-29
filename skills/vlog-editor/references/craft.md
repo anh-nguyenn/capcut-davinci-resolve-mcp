@@ -77,8 +77,9 @@ has less spectacle and more talk, so lean on lines, reactions and the editor's a
   in a quiet video), and all from the same family
   (the theme's doc line "Sound that fits" names its family).
 - A narrator (`N`) suits concepts that have one (documentary, storybook). Keep lines short and
-  dry; long narration over a vlog is tiring. It is a synthetic voice on its own track; say so in
-  the report so the user can re-record or mute it.
+  dry; long narration over a vlog is tiring. It is a macOS system voice on its own track. Apple's
+  macOS licence allows system voices for personal, non-commercial use only, not for publishing:
+  say so in the report, so the user re-records or mutes that track before posting.
 - You cannot hear the result. Trust the numbers from `render_verify` and say plainly in the report
   that the sound is unheard.
 

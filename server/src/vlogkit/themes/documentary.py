@@ -96,7 +96,7 @@ def body(j):
         return s
     if k=="raw": return j["html"]
     raise SystemExit("kind? "+k)
-EXTRA=[{"name":"bars","kind":"bars"}]
+EXTRA=[{"name":"bars","kind":"bars"},{"name":"white","kind":"raw","html":'<div class="abs" style="left:0;top:0;right:0;bottom:0;background:#fff"></div>'}]
 
 # ---------------- animation
 from PIL import Image, ImageDraw, ImageFilter

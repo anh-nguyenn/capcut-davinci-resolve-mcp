@@ -1,9 +1,10 @@
-"""Command line access to every pipeline step, for use without the MCP server:
+"""Command line access to the pipeline steps, for use without the MCP server:
 
     vlogkit <footage folder> <step> [arguments]
 
 steps: project prep transcript sheets music looks sfx gfx audio verify resolve capcut beats, or `compile <edit.py>`.
-Each step prints its own usage when called without arguments.
+Each step prints its own usage when called without arguments. `vlogkit check` (no folder) reports what is
+installed and what is missing. Transcription has no command: it runs through the MCP tool.
 """
 import os, sys, runpy, subprocess
 
@@ -12,6 +13,9 @@ STEPS = ("project", "prep", "transcript", "sheets", "music", "looks", "sfx", "gf
 
 def main():
     a = sys.argv[1:]
+    if a[:1] == ["check"]:
+        from . import check
+        sys.exit(check.main())
     if len(a) < 2:
         raise SystemExit(__doc__)
     folder, step, rest = os.path.abspath(a[0]), a[1], a[2:]
