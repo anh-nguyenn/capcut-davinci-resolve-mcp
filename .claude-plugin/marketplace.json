@@ -1,14 +1,18 @@
 {
   "name": "vlogkit",
   "description": "vlogkit: edit vlogs from a folder of clips with Claude and DaVinci Resolve",
-  "owner": { "name": "anh-nguyenn" },
+  "owner": {
+    "name": "anh-nguyenn"
+  },
   "plugins": [
     {
       "name": "vlogkit",
-      "description": "Turn a folder of clips into a finished, creative vlog in DaVinci Resolve.",
+      "description": "Turn a folder of clips into a finished, creative vlog in DaVinci Resolve or CapCut.",
       "version": "0.1.0",
       "source": "./",
-      "author": { "name": "anh-nguyenn" }
+      "author": {
+        "name": "anh-nguyenn"
+      }
     }
   ]
 }
