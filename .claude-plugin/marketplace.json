@@ -1,6 +1,6 @@
 {
   "name": "vlogkit",
-  "description": "vlogkit: edit vlogs from a folder of clips with Claude and DaVinci Resolve",
+  "description": "vlogkit: edit vlogs from a folder of clips with Claude, in DaVinci Resolve or CapCut",
   "owner": {
     "name": "anh-nguyenn"
   },
