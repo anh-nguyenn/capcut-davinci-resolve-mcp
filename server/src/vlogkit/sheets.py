@@ -34,6 +34,10 @@ def strip(out, specs):
     w = int(os.environ.get("STRIPW", "256")); h = w * 9 // 16; rows = []
     for spec in specs:
         cid, t0, t1, step = spec.rsplit(":", 3); t0, t1, step = float(t0), float(t1), float(step); ts = []; t = t0
+        if step <= 0:                                           # the loop below would never end
+            raise SystemExit(f"{spec}: the step between frames must be more than 0 seconds")
+        if (t1 - t0) / step >= 65500 // w:                      # the sheet is a JPEG, which cannot be wider than 65500 pixels
+            raise SystemExit(f"{spec}: that is more than {65500 // w} frames in one row; use a larger step or a shorter span")
         while t <= t1 + 1e-6:
             ts.append(t); t += step
         with ThreadPoolExecutor(6) as ex:
@@ -47,6 +51,8 @@ def strip(out, specs):
 
 def dense(step, cids):
     cids = cids or list(L.PROJECT["clips"]); w, h = 256, 144; jobs = []
+    if step <= 0:                                               # the loop below would never end
+        raise SystemExit("the step between frames must be more than 0 seconds")
     for cid in cids:
         d = L.clip_dur(cid); t = min(0.5, d / 2)
         while t < d - 0.2:
@@ -85,7 +91,8 @@ def story(first=None, last=None):
             else:
                 im = Image.new("RGB", (w, h), (60, 40, 90))
         else:
-            cid = e["cid"]; t = e["s"] / FPS if e["k"] == "f" else (e["s"] + e["n"] * abs(e["x"]) / 2) / FPS
+            cid = e["cid"]; half = e["n"] * abs(e["x"]) / 2     # a reversed shot starts at the END of its source range and runs back from there
+            t = e["s"] / FPS if e["k"] == "f" else max(0, e["s"] + e["n"] - half if e["x"] < 0 else e["s"] + half) / FPS
             lab = ("FRZ " if e["k"] == "f" else "") + f'{cid} {e["s"]/FPS:.1f}+{e["n"]/FPS:.1f}' + (f' x{e["x"]:g}' if e["x"] != 1 else "")
             im = grab(L.FILES[cid], t, w, h)
         mid = e["r"] + e["n"] // 2                              # captions and stickers showing halfway through the shot

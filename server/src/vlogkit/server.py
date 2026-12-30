@@ -62,6 +62,14 @@ def _inside(folder, path, what):
     return p
 
 
+def _leaf(name, what):
+    """A name the tools make a file or folder path from, inside the workspace or CapCut's project folder: it must
+    be a plain name, so that it cannot point anywhere else on the disk."""
+    if not name or name in (".", "..") or "/" in name or os.sep in name or "\x00" in name:
+        raise ValueError(f"{what} must be a plain name without folders, not {name!r}")
+    return name
+
+
 def _clip(text):
     text = text.strip()
     return text if len(text) <= MAXOUT else text[:MAXOUT // 2] + "\n...[output shortened]...\n" + text[-MAXOUT // 2:]
@@ -85,7 +93,7 @@ def _theme(folder, theme):
 
 
 def _job_paths(folder, name):
-    d = os.path.join(_ws(folder), "logs"); os.makedirs(d, exist_ok=True)
+    _leaf(name, "the job name"); d = os.path.join(_ws(folder), "logs"); os.makedirs(d, exist_ok=True)
     return os.path.join(d, name + ".log"), os.path.join(d, name + ".pid")
 
 
@@ -151,9 +159,9 @@ def project_init(folder: str, title: str = "", fps: str = "", size: str = "", la
     args = [_folder(folder)]
     for k, v in (("--title", title), ("--fps", fps), ("--size", size), ("--language", language)):
         if v:
-            args += [k, v]
+            args += [f"{k}={v}"]                # one word: a single word that begins with "-" ("-vlog-") would be read as another option
     for s in sources:
-        args += ["--source", s]
+        args += [f"--source={s}"]
     r = subprocess.run([sys.executable, "-m", "vlogkit.project"] + args, capture_output=True, text=True)
     return _clip(r.stdout + r.stderr)
 
@@ -173,7 +181,7 @@ def transcribe(folder: str, language: str = "", clips: list[str] = [], out: str 
     Background job 'asr': poll job_status. language overrides the project's setting; give clips
     and out="asr_en" to re-transcribe a few clips in another language without replacing the main transcript.
     Only one transcription runs at a time on this computer, whatever the folder (several at once exhaust memory)."""
-    ws = _ws(folder); proj = json.load(open(os.path.join(ws, "project.json"))); lang = language or proj.get("language") or "auto"
+    ws = _ws(folder); proj = json.load(open(os.path.join(ws, "project.json"))); lang = language or proj.get("language") or "auto"; _leaf(out, "out")
     uv = os.environ.get("UV") or shutil.which("uv") or os.path.expanduser("~/.local/bin/uv")
     if not uv or not os.path.exists(uv):
         return "uv was not found, so the transcription environment cannot be started. Install uv or transcribe another way and put whisper-format JSON in .vlogkit/asr/<id>.json."
@@ -213,7 +221,7 @@ def job_status(folder: str, name: str = "") -> str:
 def transcript(folder: str, clips: list[str] = [], max_chars: int = 700, dir: str = "asr") -> str:
     """Transcript per clip as 'start-end text | ...' (seconds). clips empty = all. Repeated and typical invented lines are
     filtered out. Automatic transcripts contain errors, more so for quiet or overlapping speech: treat them as a guide."""
-    return _run(folder, "transcript", ["dump", max_chars] + (list(clips) or ["all"]) + ["--dir", dir])
+    return _run(folder, "transcript", ["dump", max_chars] + (list(clips) or ["all"]) + ["--dir", _leaf(dir, "dir")])
 
 
 @tool
@@ -227,9 +235,12 @@ def transcript_words(folder: str, spans: list[str]) -> str:
 def frames(folder: str, spans: list[str], out_name: str = "strip", width: int = 256) -> str:
     """A picture with one row of labelled frames per span, to find exact moments. spans like "012:30:45:1.5" (clip 012 from
     30 s to 45 s, a frame every 1.5 s). Returns the picture's path."""
-    ws = _ws(folder); os.makedirs(os.path.join(ws, "sheets"), exist_ok=True); out = os.path.join(ws, "sheets", out_name + ".jpg")
+    ws = _ws(folder); os.makedirs(os.path.join(ws, "sheets"), exist_ok=True); out = os.path.join(ws, "sheets", _leaf(out_name, "out_name") + ".jpg")
     env = _env(folder); env["STRIPW"] = str(width)
-    r = subprocess.run([sys.executable, "-m", "vlogkit.sheets", "strip", out] + list(spans), capture_output=True, text=True, env=env, timeout=600)
+    try:
+        r = subprocess.run([sys.executable, "-m", "vlogkit.sheets", "strip", out] + list(spans), capture_output=True, text=True, env=env, timeout=600)
+    except subprocess.TimeoutExpired:
+        return "TIMEOUT after 600s in sheets: ask for fewer spans, or a larger step between frames"
     return _clip(r.stdout + r.stderr)
 
 
@@ -249,7 +260,7 @@ def music_add(folder: str, path: str, id: str = "", keep: bool = True, title: st
     args = ["add", os.path.abspath(os.path.expanduser(path))] + ([id] if id else []) + (["--keep"] if keep else [])
     for k, v in (("--title", title), ("--source", source), ("--license", license), ("--mood", mood)):
         if v:
-            args += [k, v]
+            args += [f"{k}={v}"]                # one word: a single word that begins with "-" ("-live-") would be read as another option
     return _run(folder, "music", args)
 
 
@@ -303,7 +314,7 @@ def looks_preview(folder: str, specs: list[str], out_name: str = "looks") -> str
     """Picture comparing camera original (top) and graded (bottom). specs like "day:012:33.5" (look 'day' on clip 012 at
     33.5 s). Check skin tones first, then whites, then blacks. Returns the picture's path."""
     ws = _ws(folder); os.makedirs(os.path.join(ws, "sheets"), exist_ok=True)
-    return _run(folder, "sheets", ["look", os.path.join(ws, "sheets", out_name + ".jpg")] + list(specs))
+    return _run(folder, "sheets", ["look", os.path.join(ws, "sheets", _leaf(out_name, "out_name") + ".jpg")] + list(specs))
 
 
 @tool
@@ -319,7 +330,7 @@ def graphics_test(folder: str, frame: str, groups: list, theme: str = "pop", opt
     jobs: [[{"kind": "sub", "text": "hello"}, {"kind": "tag", "text": "9/10"}], [{"kind": "title", "en": "DAY ONE"}]].
     Returns the picture's path. Check that text is readable, inside the frame and not over faces."""
     ws = _ws(folder); os.makedirs(os.path.join(ws, "sheets"), exist_ok=True)
-    return _run(folder, "gfx", ["test", os.path.join(ws, "sheets", out_name + ".jpg"), frame, json.dumps(groups), _theme(folder, theme), json.dumps(options)])
+    return _run(folder, "gfx", ["test", os.path.join(ws, "sheets", _leaf(out_name, "out_name") + ".jpg"), frame, json.dumps(groups), _theme(folder, theme), json.dumps(options)])
 
 
 # ------------------------------------------------------------------ the edit
@@ -331,7 +342,10 @@ def edit_compile(folder: str, script: str = "") -> str:
     f = _folder(folder); _ws(folder); script = _inside(folder, script, "the edit script") if script else os.path.join(f, "edit assets", "edit.py")
     if not os.path.exists(script):
         return f"no edit script at {script}"
-    r = subprocess.run([sys.executable, script], capture_output=True, text=True, env=_env(folder), cwd=f, timeout=1800)
+    try:
+        r = subprocess.run([sys.executable, script], capture_output=True, text=True, env=_env(folder), cwd=f, timeout=1800)
+    except subprocess.TimeoutExpired:
+        return "TIMEOUT after 1800s in the edit script"
     return _clip(("" if r.returncode == 0 else f"FAILED (exit {r.returncode})\n") + r.stdout + r.stderr)
 
 
@@ -341,7 +355,9 @@ def edit_build(folder: str, script: str = "", lufs: float = -14.0) -> str:
     first step that fails. Returns all reports and the storyboard paths (the middle frame of every picture event, in
     order): look at them to check pacing, repeats and framing before building in Resolve."""
     out = ["== compile", edit_compile(folder, script)]
-    if out[-1].startswith(("FAILED", "no edit script")):
+    # "ERROR": a wrong folder or script path, which edit_compile hands back as text. Going on from there would render
+    # and mix the edit of an earlier compile and report it as this one's.
+    if out[-1].startswith(("FAILED", "ERROR", "TIMEOUT", "no edit script")):
         return "\n".join(out)
     for label, module, args in (("graphics", "gfx", ["render"]), ("audio", "audio", [lufs]), ("storyboard", "sheets", ["story"])):
         out += ["== " + label, _run(folder, module, args, timeout=3600)]
@@ -386,8 +402,10 @@ def resolve_mark_built(folder: str) -> str:
 def resolve_frames(folder: str, frames: list[int], out_name: str = "review") -> str:
     """Review picture of the built timeline at the given timeline frames (as Resolve renders them, with looks and overlays).
     Check every title, every kind of overlay and each look before rendering. Returns the picture's path."""
+    if not frames:
+        raise ValueError("frames must name at least one timeline frame, such as [0, 120, 480]")
     ws = _ws(folder); os.makedirs(os.path.join(ws, "sheets"), exist_ok=True)
-    return _run(folder, "resolve", ["frames", os.path.join(ws, "sheets", out_name + ".jpg"), ",".join(str(int(f)) for f in frames)])
+    return _run(folder, "resolve", ["frames", os.path.join(ws, "sheets", _leaf(out_name, "out_name") + ".jpg"), ",".join(str(int(f)) for f in frames)])
 
 
 @tool
@@ -445,7 +463,7 @@ def capcut_build(folder: str, name: str = "", subtitles: str = "image") -> str:
 @tool
 def capcut_inspect(name: str) -> str:
     """Tracks and items of one CapCut project by name, as CapCut last saved it (read only): use it to see what the user changed."""
-    return _capcut(["inspect", name])
+    return _capcut(["inspect", _leaf(name, "the project name")])
 
 
 @tool
@@ -457,8 +475,10 @@ def render_verify(folder: str, path: str = "", frames: list[int] = []) -> str:
     ws = _ws(folder)
     if not path:
         path = json.load(open(os.path.join(ws, "project.json"))).get("render", {}).get("path", "")
+    if path:                                    # "~/Movies/day.mp4", or "export/day.mp4" inside the footage folder
+        path = os.path.expanduser(path); path = path if os.path.isabs(path) else os.path.join(_folder(folder), path)
     if not path or not os.path.exists(path):
-        return "no render file found; pass its path"
+        return f"no render file at {path}" if path else "no render file found; pass its path"
     return _run(folder, "verify", [path] + ([",".join(str(int(f)) for f in frames)] if frames else []), timeout=1800)
 
 

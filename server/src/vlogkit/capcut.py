@@ -193,9 +193,11 @@ class Draft:
         """create the project folder (never over an existing one); returns its path"""
         if not os.path.isdir(DRAFTS):
             raise SystemExit(f"CapCut's project folder was not found ({DRAFTS}). Open CapCut once so it creates it, or set VLOGKIT_CAPCUT_DRAFTS.")
-        name = self.name; k = 1
+        # one folder, directly in CapCut's project folder: a "/" in the title ("Day 1/2") would nest it where CapCut
+        # does not look, and ".." would leave the project folder
+        base = self.name.replace("/", " ").replace("\x00", "").strip(" .") or "vlog"; name = base; k = 1
         while os.path.exists(os.path.join(DRAFTS, name)):
-            k += 1; name = f"{self.name} v{k}"
+            k += 1; name = f"{base} v{k}"
         d = os.path.join(DRAFTS, name); os.makedirs(d); c = self.content(); now = int(time.time() * 1e6)
         size = sum(os.path.getsize(x["file_Path"]) for x in self.media if os.path.exists(x["file_Path"]))
         meta = {"cloud_package_completed_time": "", "draft_cloud_capcut_purchase_info": "", "draft_cloud_last_action_download": False, "draft_cloud_materials": [],
