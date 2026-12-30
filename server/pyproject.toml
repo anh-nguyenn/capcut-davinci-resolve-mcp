@@ -1,6 +1,6 @@
 [project]
 name = "vlogkit"
-version = "0.2.0"
+version = "0.2.1"
 description = "MCP server and toolkit for editing vlogs: footage review, transcription, beat-synced edit lists, graphics, audio stems, and builds in DaVinci Resolve or CapCut."
 requires-python = ">=3.10,<3.14"
 license = { text = "MIT" }
