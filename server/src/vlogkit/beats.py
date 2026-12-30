@@ -99,6 +99,8 @@ def refine_grid(beat_frames, fps):
 
 
 def main():
+    if len(sys.argv) < 2:
+        raise SystemExit(__doc__)
     path = sys.argv[1]
     x = decode(path)
     dur = len(x) / SR

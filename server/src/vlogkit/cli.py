@@ -3,7 +3,7 @@
     vlogkit <footage folder> <step> [arguments]
 
 steps: project prep transcript sheets music looks sfx gfx audio verify resolve capcut beats, or `compile <edit.py>`.
-Each step prints its own usage when called without arguments. `vlogkit check` (no folder) reports what is
+A step that needs arguments prints its usage when called without them. `vlogkit check` (no folder) reports what is
 installed and what is missing. Transcription has no command: it runs through the MCP tool.
 """
 import os, sys, runpy, subprocess
@@ -24,7 +24,11 @@ def main():
         from . import project
         return project.main([folder] + rest)
     if step == "compile":
-        script = rest[0] if rest else os.path.join(folder, "edit assets", "edit.py")
+        script = os.path.join(folder, "edit assets", "edit.py")
+        if rest:                                # found from where the command was typed, else inside the footage folder:
+            script = os.path.abspath(rest[0])   # it runs with that folder as its working directory, so it is made absolute
+            if not os.path.exists(script):
+                script = os.path.join(folder, rest[0])
         sys.exit(subprocess.run([sys.executable, script], cwd=folder).returncode)
     if step not in STEPS:
         raise SystemExit(__doc__)

@@ -50,6 +50,14 @@ uv run -q --project "$HERE" vlogkit "$TMP/other day" project | tail -1
 V project --title "Smoke Day" --source "other=$TMP/other day" > /dev/null
 printf 'from vlogkit.dsl import *\nCH("x", look="day")\nB("other:002", 2, dur=2.0)\nfinish()\n' > "$TMP/borrow.py"
 V compile "$TMP/borrow.py" | sed -n '1,1p'
+# refreshing the project must keep what the builds recorded (here: the CapCut project written above)
+python3 -c "import json,sys; assert 'capcut' in json.load(open(sys.argv[1])), 'project refresh dropped the build record'" "$D/.vlogkit/project.json"
+# a voice-over that outlasts the video by half a second is cut at the end: the compile says so, and the audio step still finishes
+printf 'from vlogkit.dsl import *\nCH("x", look="day")\nB("001", 2, dur=2.0)\nVO("001", 1.0, 3.3)\nB("002", 2, dur=2.0)\nfinish()\n' > "$TMP/overrun.py"
+V compile "$TMP/overrun.py" | grep -c "past the end of the video" > /dev/null
+V audio | tail -1
+# a step of 0 between frames is refused (it used to loop for ever)
+if V sheets strip "$TMP/strip.jpg" "001:1:3:0" > /dev/null 2>&1; then echo "a frame step of 0 was accepted"; exit 1; fi
 uv run -q --project "$HERE" vlogkit check | tail -1
 echo "SMOKE TEST PASSED"
 if [ "${1:-}" = "--keep" ]; then echo "kept: $D"; else rm -rf "$TMP"; fi

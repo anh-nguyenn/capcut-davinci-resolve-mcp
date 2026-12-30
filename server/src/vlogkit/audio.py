@@ -26,6 +26,10 @@ def loud(x):
     return 10*np.log10(g.mean())-0.69
 def softclip(x,thr=0.35,ceil=0.5):
     a=np.abs(x); over=a>thr; y=x.copy(); y[over]=np.sign(x[over])*(thr+(ceil-thr)*np.tanh((a[over]-thr)/(ceil-thr))); return y
+def fit(dst,a,x):
+    """Where x, placed at index a of dst, lies inside it: (slice of dst, slice of x), both empty when it is outside.
+    A voice-over, narration or sound that runs past the end of the video is cut there instead of stopping the mix."""
+    a0=min(len(dst),max(0,a)); e=max(a0,min(len(dst),a+len(x))); return slice(a0,e),slice(a0-a,e-a)
 CH=[]                                   # stretches of music: a chapter that continues the previous chapter's track (m0="continue") is part of its stretch
 for c in E["chapters"]:
     if c.get("cont") and CH and CH[-1]["music"]==c["music"] and CH[-1]["end"]==c["start"]: CH[-1]["end"]=c["end"]
@@ -38,12 +42,14 @@ for i,c in enumerate(CH):
     s0=c["start"]/FPS; s1=c["end"]/FPS; xf=c["xf"]; pre=min(xf/2,c["m0"]) if prev else 0.0; post=xf/2 if nxt else (0.3 if last else 0.6)
     path=L.music_path(c["music"]); dur=(s1-s0)+pre+post
     x=L.load_audio(path,ss=c["m0"]-pre,t=dur)
-    I,_=L.lufs(["-ss",f"{c['m0']:.2f}","-t",f"{min(s1-s0,90):.2f}","-i",path]); g=db(MUSIC_LUFS-I+c.get("mgain",0.0)); x=x*g
+    I,_=L.lufs(["-ss",f"{c['m0']:.2f}","-t",f"{min(s1-s0,90):.2f}","-i",path])
+    if I is None or I<=-69.0: I,_=L.lufs(["-i",path])      # under 0.4 s, or silence there: nothing was measured (-70 is the meter's floor), so take the whole track's level
+    g=db(MUSIC_LUFS-I+c.get("mgain",0.0)) if I is not None and I>-69.0 else 1.0; I=-70.0 if I is None else I; x=x*g
     n_in=int((pre*2 if prev else 0.03)*SR); n_out=int((post*2 if nxt else (2.8 if last else 1.2))*SR); n_in=min(n_in,len(x)); n_out=min(n_out,len(x)//2)
     env=np.ones(len(x))
     if n_in: env[:n_in]=np.sin(0.5*np.pi*smooth(n_in)) if prev else smooth(n_in)
     if n_out: env[-n_out:]*=(np.cos(0.5*np.pi*smooth(n_out)) if nxt else 1-smooth(n_out))
-    a=int(round((s0-pre)*SR)); b=min(N,a+len(x)); music[a:b]+=(x*env[:,None])[:b-a]
+    p,q=fit(music,int(round((s0-pre)*SR)),x); music[p]+=(x*env[:,None])[q]
     print(f"music {c['name']:<9} {c['music']} LUFS {I:.1f} gain {20*np.log10(g):+.1f} dB  len {len(x)/SR:.1f}s")
 CR=200; nE=N*CR//SR+2; env_db=np.zeros(nE); merged=[]
 for a,b,d in sorted(E["duck"]):
@@ -51,7 +57,8 @@ for a,b,d in sorted(E["duck"]):
     else: merged.append([a,b,d])
 for a,b,d in merged:
     d=min(d,-10.0); att=0.20; rel=0.50; i0=max(0,int((a-0.10-att)*CR)); i1=max(i0+1,int((a-0.10)*CR)); i2=int((b+0.08)*CR); i3=int((b+0.08+rel)*CR)
-    seg=np.zeros(nE); seg[i0:i1]=(d*smooth(i1-i0))[:i1-i0]; seg[i1:i2]=d; seg[i2:min(nE,i3)]=(d*(1-smooth(i3-i2)))[:min(nE,i3)-i2]
+    seg=np.zeros(nE); v=(d*smooth(i1-i0))[:i1-i0]; p,q=fit(seg,i0,v); seg[p]=v[q]; seg[i1:i2]=d
+    v=(d*(1-smooth(i3-i2)))[:i3-i2]; p,q=fit(seg,i2,v); seg[p]=v[q]
     env_db=np.minimum(env_db,seg)
 music*=db(np.interp(np.arange(N)/SR,np.arange(nE)/CR,env_db))[:,None]
 # ---------------- original audio
@@ -65,19 +72,19 @@ for b,x in zip(E["bites"],clips):
     if len(x)<SR//20: continue
     l0=loud(x); gain=min(b["lvl"]-l0, 26.0 if b["kind"]=="voice" else 14.0); x=softclip(x*db(gain))
     nf=int((0.025 if b["kind"]=="voice" else 0.08)*SR); nf=min(nf,len(x)//3); x[:nf]*=smooth(nf)[:,None]; x[-nf:]*=(1-smooth(nf))[:,None]
-    a=int(round(b["at"]*SR)); e=min(N,a+len(x)); voice[a:e]+=x[:e-a]
+    p,q=fit(voice,int(round(b["at"]*SR)),x); voice[p]+=x[q]
     if b["kind"]=="voice": rep.append((b["cid"],b["t0"],l0,gain))
 if rep: print(f"voice bites {len(rep)}; gain range {min(r[3] for r in rep):+.0f}..{max(r[3] for r in rep):+.0f} dB; hit gain cap: {[(r[0],round(r[1])) for r in rep if r[3]>=25.9]}")
 # ---------------- narration (synthesized voice) on its own stem
 narr=np.zeros((N,2))
 for nrow in E.get("narr",[]):
-    x=L.load_audio(nrow["wav"]); x=softclip(x*db(nrow["lvl"]-loud(x))); a=int(round(nrow["at"]*SR)); e=min(N,a+len(x)); narr[a:e]+=x[:e-a]
+    x=L.load_audio(nrow["wav"]); x=softclip(x*db(nrow["lvl"]-loud(x))); p,q=fit(narr,int(round(nrow["at"]*SR)),x); narr[p]+=x[q]
 # ---------------- sfx
 sfx=np.zeros((N,2)); cache={}
 for name,t,lvl in E["sfx"]:
     if name not in cache:
         x=L.load_audio(SFXLIB.ensure(name)); cache[name]=x/(np.abs(x).max()+1e-9)
-    x=cache[name]*db(lvl+10+SFX_TRIM); a=max(0,int(round(t*SR))); e=min(N,a+len(x)); sfx[a:e]+=x[:e-a]
+    x=cache[name]*db(lvl+10+SFX_TRIM); p,q=fit(sfx,max(0,int(round(t*SR))),x); sfx[p]+=x[q]
 stems=[music,voice,sfx]+([narr] if E.get("narr") else [])
 def limit(stems,thr_db):
     mix=sum(stems); Bk=96; nb=N//Bk; pk=np.abs(mix[:nb*Bk]).max(axis=1).reshape(nb,Bk).max(axis=1); thr=db(thr_db)

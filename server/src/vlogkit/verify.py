@@ -10,12 +10,16 @@ import sys, os, json, subprocess, io
 import numpy as np
 from PIL import Image, ImageDraw
 from . import lib as L
+if len(sys.argv)<2: raise SystemExit(__doc__)
 R=sys.argv[1]; E=json.load(open(L.DD+"/edl.json")); FPS=E["fps"]
 pr=json.loads(subprocess.run(["ffprobe","-v","error","-count_packets","-show_entries","stream=codec_name,width,height,r_frame_rate,nb_read_packets,sample_rate,channels,bit_rate:format=duration,size","-of","json",R],capture_output=True,text=True).stdout)
+if not pr.get("streams"): raise SystemExit(f"{R} cannot be read as a video file (not finished yet, or not a render?)")
 for s in pr["streams"][:2]: print({k:v for k,v in s.items()})
 print("format",pr["format"],"| expected frames",E["total"],f"= {E['total']/FPS:.2f}s")
-I,P=L.lufs(["-i",R]); print(f"render loudness {I} LUFS, true peak {P} dBFS")
-a=L.load_audio(R,ch=1,sr=8000)[:,0]; b=L.load_audio(L.DD+"/sim_mix.wav",ch=1,sr=8000)[:,0]; n=min(len(a),len(b))
+SOUND=any("sample_rate" in s for s in pr["streams"])     # a render exported without sound is reported, not a reason to stop
+if SOUND: I,P=L.lufs(["-i",R]); print(f"render loudness {I} LUFS, true peak {P} dBFS")
+else: print("WARNING: the render has no sound track: export it again with audio")
+a=L.load_audio(R,ch=1,sr=8000)[:,0] if SOUND else np.zeros(0); b=L.load_audio(L.DD+"/sim_mix.wav",ch=1,sr=8000)[:,0]; n=min(len(a),len(b))
 if len(a)<len(b)-4000: print(f"WARNING: the render's sound ends {(len(b)-len(a))/8000:.1f}s before the edit does: it was cut short or trimmed, or its end is missing")
 l=0; cc=[]
 if n>=8000:

@@ -139,7 +139,16 @@ def make(name, recipe):
             raise SystemExit(f"unknown preset '{recipe}'. Presets: {', '.join(PRESETS)}")
         recipe = PRESETS[recipe]
     recipe = {k: v for k, v in recipe.items() if k != "doc"}
-    x = np.clip(apply(recipe), 0, 1); dirs = _dirs(); paths = []
+    if recipe.get("special") and recipe["special"] not in SPECIAL:
+        raise SystemExit(f"look '{name}': unknown special {recipe['special']!r}. It can be: {', '.join(SPECIAL)}")
+    try:
+        with np.errstate(all="ignore"):
+            x = apply(recipe)
+    except (ArithmeticError, TypeError, ValueError, IndexError) as e:
+        raise SystemExit(f"look '{name}': the recipe cannot be applied ({type(e).__name__}: {e}). Check the shape of each value against looks_presets.")
+    if not np.isfinite(x).all():                    # gamma 0, pivot 0 or 1, a hue of width 0: the file would hold "nan" where numbers belong
+        raise SystemExit(f"look '{name}': the recipe gives colours that are not numbers. gamma and every hue width must be above 0, pivot between 0 and 1.")
+    x = np.clip(x, 0, 1); dirs = _dirs(); paths = []
     for d in dirs:
         os.makedirs(d, exist_ok=True); p = os.path.join(d, file_name(name))
         with open(p, "w") as f:

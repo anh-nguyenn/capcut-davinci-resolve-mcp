@@ -37,6 +37,8 @@ def add(path, mid=None, keep=False, **meta):
     if not os.path.exists(path):
         raise SystemExit(f"no such file: {path}")
     mid = mid or re.sub(r"[^a-z0-9]+", "", os.path.splitext(os.path.basename(path))[0].lower())[:16] or "track"
+    if not re.fullmatch(r"\w[\w .-]*", mid):          # the id becomes file names in the workspace and in the library
+        raise SystemExit(f"the id {mid!r} cannot be used: give a short name of letters and digits, such as funk or day2")
     if keep and not path.startswith(LIB + os.sep):
         os.makedirs(LIB, exist_ok=True); dst = os.path.join(LIB, mid + os.path.splitext(path)[1].lower())
         held = catalog().get(mid, {}).get("file")           # an id names one track in the library, for every video
@@ -65,6 +67,9 @@ def profile(mid):
     b, j = L.beats(mid); e = j.get("beat_energy_db", []); bars = []
     for i in range(0, len(e) - 3, 8):
         bars.append((b[i], sum(e[i:i + 8]) / len(e[i:i + 8])))
+    if not bars:
+        print(f"{mid}: {j['duration']:.0f}s, {j.get('bpm_fit', 0):.1f} bpm, {len(b)} beats: too short for an energy profile (it needs at least 4 beats)")
+        return
     lo = min(v for _, v in bars); hi = max(v for _, v in bars)
     print(f"{mid}: {j['duration']:.0f}s, {j.get('bpm_fit', 0):.1f} bpm. Energy per 8 beats (time: level 0-9):")
     print(" ".join(f"{t:.0f}s:{int(round(9 * (v - lo) / max(1e-6, hi - lo)))}" for t, v in bars))

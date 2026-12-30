@@ -143,10 +143,16 @@ def init(src, title=None, fps=None, size=None, language=None, sources=None):
             from PIL import Image, ImageOps
             pw, ph = ImageOps.exif_transpose(Image.open(os.path.join(src, n))).size
         except Exception:
-            continue
+            bad.append(n + " (photo could not be read)"); continue
         photos["p" + pids[n]] = {"file": n, "w": pw, "h": ph}
-    if not fps:
-        fps = old.get("fps") or cfg.get("fps")
+    if fps:                                     # given now: it has to be a frame rate, and is kept in its standard form (29.97 -> 30000/1001)
+        asked, fps = fps, snap_fps(str(fps))
+        if not fps:
+            raise SystemExit(f"fps {asked!r} is not a frame rate: give a number or a fraction, such as 25 or 30000/1001")
+    elif snap_fps(str(old.get("fps") or "")):   # the one this project already has, as it is
+        fps = old["fps"]
+    else:                                       # the user's standing preference, if it is a frame rate
+        fps = snap_fps(str(cfg.get("fps") or ""))
     if not fps:
         tally = {}
         for c in clips.values():
@@ -166,12 +172,17 @@ def init(src, title=None, fps=None, size=None, language=None, sources=None):
     slug = old.get("slug") or (re.sub(r"[^a-z0-9]+", "", title.lower())[:20] or "vlog") + "-" + hashlib.md5(src.encode()).hexdigest()[:6]
     srcs = dict(old.get("sources", {}))
     for s in sources or []:
-        a, d = s.split("=", 1); srcs[a] = os.path.abspath(d)
+        a, eq, d = s.partition("="); d = os.path.abspath(os.path.expanduser(d))
+        if not a or not eq:
+            raise SystemExit(f"source {s!r} must be written alias=/path/to/another/footage/folder")
+        if not os.path.exists(os.path.join(d, ".vlogkit", "project.json")):     # its clips would silently not exist
+            raise SystemExit(f"source '{a}': {d} has no vlogkit project. Run project_init on that folder first, then add it here.")
+        srcs[a] = d
     proj = {"title": title, "slug": slug, "fps": fps, "width": w, "height": h,
             "language": language or old.get("language") or cfg.get("language") or "auto",
             "clips": clips, "photos": photos, "sources": srcs,
             "state": old.get("state") or first_state(src)}
-    for k in ("theme", "resolve_project", "timeline"):
+    for k in ("theme", "resolve_project", "timeline", "render", "capcut"):      # what the builds and the render recorded
         if k in old:
             proj[k] = old[k]
     json.dump(proj, open(pj, "w"), ensure_ascii=False, indent=1)

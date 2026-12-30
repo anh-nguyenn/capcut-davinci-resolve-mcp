@@ -55,6 +55,8 @@ def main():
     a = sys.argv[1:]; sub = "asr"
     if "--dir" in a:
         i = a.index("--dir"); sub = a[i + 1]; del a[i:i + 2]
+    if len(a) < 2:                              # no command, or a command with nothing to work on
+        raise SystemExit(__doc__)
     if a[0] == "dump":
         dump(int(a[1]), a[2:], sub)
     elif a[0] == "words":

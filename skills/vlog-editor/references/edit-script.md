@@ -197,6 +197,8 @@ total 5391 frames = 179.9s (3.00 min); pictures 84; layers 6; overlays 97; ...; 
 - `WARN look ... has not been made`, `WARN theme ... has no graphic kind`: a name the build would
   stop on. Unknown clips, photos and sound effects stop the compile with the valid names.
 - `LAYER OVERLAP`: two layers on the same track at once; use another `trk`.
+- `WARN the voice ... runs past the end of the video` (also for a narrator line or a sound effect):
+  sound is cut where the pictures end. Add pictures after the `VO` or `N`, or shorten it.
 - From the audio step: `hit gain cap: [("012", 31)]` means that voice was too quiet to bring up
   to level. Cut it, or keep it short with a subtitle.
 

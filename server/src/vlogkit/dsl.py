@@ -115,12 +115,23 @@ def _name(kind):
     return f"g{TAG}{chr(97 + i // 676)}{chr(97 + (i // 26) % 26)}{chr(97 + i % 26)}_{kind}"
 
 
+def _track(role):
+    """The video track of an overlay role: one of the names in ROLE, or a track number above the picture track.
+    Anything else is refused here, at the line of the script that wrote it: it used to pass through as text and stop
+    the storyboard and both editor builds later, with a TypeError from sorting text against numbers."""
+    if role in ROLE:
+        return ROLE[role]
+    if isinstance(role, int) and not isinstance(role, bool) and role >= 2:
+        return role
+    raise SystemExit(f"overlay role {role!r} is not one of {', '.join(repr(k) for k in ROLE)} or a video track number from 2 up")
+
+
 def ov(kind, r, n, role="sub", fi=3, fo=4, op=None, cm=None, **g):
     """Rendered still overlay of theme kind `kind` at timeline frame r for n frames. role picks the track
     ("frame", "fx", "sub", "title" or a track number); fi/fo = fade frames; op = opacity 0-100;
     cm = Resolve composite mode number; the remaining keywords go to the theme."""
     name = _name(kind); g.update(name=name, kind=kind); GFX.append(g)
-    o = {"png": name, "r": int(r), "n": int(max(3, n)), "trk": ROLE.get(role, role), "fi": fi, "fo": fo}
+    o = {"png": name, "r": int(r), "n": int(max(3, n)), "trk": _track(role), "fi": fi, "fo": fo}
     if op is not None: o["op"] = op
     if cm is not None: o["cm"] = cm
     OV.append(o); return o
@@ -134,7 +145,10 @@ def on(ev, kind, start=0.0, end=None, role="sub", **g):
 
 def at(ev, t):
     """timeline frame at which source time t (seconds) of event ev is shown"""
-    return ev["r"] + int(round((fr(t) - ev["s"]) / (abs(ev.get("x", 1.0)) or 1.0)))
+    x = ev.get("x", 1.0) or 1.0
+    if x < 0:                                   # reversed: the shot begins at the end of its source range and runs back
+        return ev["r"] + int(round((ev["s"] + ev["n"] - fr(t)) / -x))
+    return ev["r"] + int(round((fr(t) - ev["s"]) / x))
 
 
 def subs(ev, lines, kind="sub", role="sub", gap=2, **g):
@@ -153,7 +167,7 @@ def subs(ev, lines, kind="sub", role="sub", gap=2, **g):
 def ova(name, r, n, role="fx", fi=0, fo=0, op=None, cm=None, s=0, ext="png"):
     """Overlay from a ready-made asset in the graphics folder: a still (png) or an animation with
     transparency (ext="mov", s = source start frame)."""
-    o = {"png": name, "r": int(r), "n": int(max(2, n)), "trk": ROLE.get(role, role), "fi": fi, "fo": fo, "ext": ext, "s": s}
+    o = {"png": name, "r": int(r), "n": int(max(2, n)), "trk": _track(role), "fi": fi, "fo": fo, "ext": ext, "s": s}
     if op is not None: o["op"] = op
     if cm is not None: o["cm"] = cm
     OV.append(o); return o
@@ -353,6 +367,8 @@ def finish(fade_out=0.8):
     if not CHAPS:
         raise SystemExit("empty edit: no chapters")
     CHAPS[-1]["end"] = st["cur"]
+    if not any(e["trk"] == 1 for e in V):
+        raise SystemExit("empty edit: no pictures (add S, B, F, P, C or M events after CH)")
     last = [e for e in V if e["trk"] == 1][-1]
     if fade_out and "fade" not in last:
         last["fade"] = [0, min(last["n"] // 2, fr(fade_out))]
@@ -375,6 +391,18 @@ def finish(fade_out=0.8):
     for o in OV:
         if o["r"] + o["n"] > st["cur"]:
             WARN.append(f"overlay {o['png']} runs past the end of the video")
+    end = st["cur"] / FPS                               # sound that outlasts the pictures is cut where the video ends
+    for b in BITES:
+        if b["kind"] == "voice" and b["at"] + b["dur"] > end + 0.1:
+            WARN.append(f"the voice of {b['cid']} that starts at {b['at']:.1f}s runs {b['at'] + b['dur'] - end:.1f}s past the end of the video "
+                        f"and is cut off there: add pictures after it, or shorten it")
+    for nr in NARR:
+        if nr["at"] + nr["dur"] > end + 0.1:
+            WARN.append(f"the narrator line at {nr['at']:.1f}s runs {nr['at'] + nr['dur'] - end:.1f}s past the end of the video "
+                        f"and is cut off there: add pictures after it")
+    for name, t, _lvl in SFX:
+        if t >= end:
+            WARN.append(f"sound effect {name!r} at {t:.1f}s starts after the end of the video ({end:.1f}s) and is not heard")
     out = {"fps": FPS, "total": st["cur"], "tag": TAG, "theme": st["theme"], "theme_options": st["opts"],
            "v": V, "ov": OV, "bites": BITES, "duck": DUCK, "sfx": SFX, "narr": NARR, "anims": ANIMS,
            "chapters": [{k: v for k, v in c.items() if k not in ("bf", "asked")} for c in CHAPS]}

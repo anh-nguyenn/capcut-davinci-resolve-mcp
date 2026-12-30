@@ -29,10 +29,24 @@ FPS = float(Fraction(PROJECT["fps"]))
 FPS_STR = PROJECT["fps"]                              # e.g. "30000/1001"
 W, H = int(PROJECT["width"]), int(PROJECT["height"])
 SR = 48000
-CLIPS = dict(PROJECT.get("clips", {}))                # id -> {file, dur, w, h, fps, rot, audio}
-FILES = {cid: os.path.join(SRC, c["file"]) for cid, c in CLIPS.items()}
-PHOTOS = {pid: os.path.join(SRC, p["file"]) for pid, p in PROJECT.get("photos", {}).items()}
-_ASR = {cid: os.path.join(DD, "asr", cid + ".json") for cid in CLIPS}
+class _ById(dict):
+    """A table by clip or photo id. Asking it for an id the project does not have ends the step with the ids that
+    exist, where a plain dict would end it with a bare KeyError and a traceback ("12" for "012" is an easy slip)."""
+    what = "clip"
+
+    def __missing__(self, key):
+        ids = sorted(self)
+        raise SystemExit(f"no {self.what} {key!r}: this project has {', '.join(ids[:40]) or 'none'}{' ...' if len(ids) > 40 else ''}")
+
+
+class _Photos(_ById):
+    what = "photo"
+
+
+CLIPS = _ById(PROJECT.get("clips", {}))               # id -> {file, dur, w, h, fps, rot, audio}
+FILES = _ById({cid: os.path.join(SRC, c["file"]) for cid, c in CLIPS.items()})
+PHOTOS = _Photos({pid: os.path.join(SRC, p["file"]) for pid, p in PROJECT.get("photos", {}).items()})
+_ASR = _ById({cid: os.path.join(DD, "asr", cid + ".json") for cid in CLIPS})
 # footage of other vlogkit projects, addressed as "alias:id" (flashbacks, recaps)
 for _alias, _dir in PROJECT.get("sources", {}).items():
     _op = os.path.join(_dir, ".vlogkit", "project.json")

@@ -412,11 +412,18 @@ def frames(out, flist):
     st = state(); tl = st.get("timeline")
     if not tl:
         raise SystemExit("no timeline has been built yet")
+    # a picture of this name left by an earlier call must not pass as this one's when Resolve writes nothing
+    # (wrong project open, timeline gone): it would be reviewed as the current state of the timeline
+    before = os.stat(out).st_mtime_ns if os.path.exists(out) else None
     r = run_lua(prelude(st["resolve_project"], tl) + f"""local tl = gettl(); if not tl then return {{error="timeline missing"}} end
 project:SetCurrentTimeline(tl)
 local r = tl:ExportThumbnails({{{", ".join(str(int(f)) for f in flist)}}}, {{outputType="file", filePath={lq(out)}, maxDimension=1920, quality=82}})
 return {{result=r}}""", 300)
-    print(out if os.path.exists(out) else f"no picture written: {r}")
+    if isinstance(r, dict) and r.get("error"):
+        raise SystemExit(f"no picture written: {r['error']}")
+    if not os.path.exists(out) or os.stat(out).st_mtime_ns == before:
+        raise SystemExit(f"no picture written: {r}")
+    print(out)
 
 
 def render(name=None):
