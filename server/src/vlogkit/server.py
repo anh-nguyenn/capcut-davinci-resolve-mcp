@@ -13,11 +13,12 @@ except ImportError:
 
 HOME = os.environ.get("VLOGKIT_HOME") or os.path.expanduser("~/.vlogkit")
 MAXOUT = 14000
+OPENCV = "opencv-python-headless>=4.9,<5"              # what the beauty pass needs on top of the server's own packages
 
 mcp = FastMCP("vlogkit", instructions=(
     "Tools for editing a vlog from a folder of clips into a finished video with DaVinci Resolve or CapCut: review footage "
     "(contact sheets, transcripts), register music (beat analysis), compile an edit script, render graphics, mix "
-    "audio stems, build the timeline in Resolve (then render) or write a CapCut project, and verify the finished file. Start with project_init on the footage folder. "
+    "audio stems, optionally smooth the main person's skin (the beauty pass), build the timeline in Resolve (then render) or write a CapCut project, and verify the finished file. Start with project_init on the footage folder. "
     "Tools return text; pictures are returned as file paths to open with an image-reading tool. Work through the "
     "vlog-editor skill, which explains the order of steps and the edit-script language."))
 
@@ -124,12 +125,13 @@ def _job_state(folder, name):
     return ("finished" if done or not _alive(pid) else "running"), tail
 
 
-def _job_start(folder, name, argv, wait=45):
+def _job_start(folder, name, argv, wait=45, extra_env=None):
     log, pidf = _job_paths(folder, name)
     if _job_state(folder, name)[0] == "running":
         return f"job '{name}' is already running; poll job_status"
+    env = _env(folder); env.update(extra_env or {})
     with open(log, "w") as lf:
-        p = subprocess.Popen(argv, stdout=lf, stderr=subprocess.STDOUT, env=_env(folder), cwd=_folder(folder), start_new_session=True)
+        p = subprocess.Popen(argv, stdout=lf, stderr=subprocess.STDOUT, env=env, cwd=_folder(folder), start_new_session=True)
     open(pidf, "w").write(str(p.pid)); t0 = time.time()
     while time.time() - t0 < wait:
         if p.poll() is not None:
@@ -210,9 +212,9 @@ def transcribe(folder: str, language: str = "", clips: list[str] = [], out: str 
 
 @tool
 def job_status(folder: str, name: str = "") -> str:
-    """State and latest log lines of a background job: 'prep' or 'asr' (empty name = both)."""
+    """State and latest log lines of a background job: 'prep', 'asr' or 'beauty' (empty name = those that were started)."""
     out = []
-    for n in ([name] if name else ["prep", "asr"]):
+    for n in ([name] if name else ["prep", "asr"] + (["beauty"] if os.path.exists(_job_paths(folder, "beauty")[1]) else [])):
         st, tail = _job_state(folder, n); out.append(f"[{n}] {st}\n{tail[-1500:]}")
     return "\n".join(out)
 
@@ -370,6 +372,52 @@ def edit_build(folder: str, script: str = "", lufs: float = -14.0) -> str:
 def storyboard(folder: str, first: int = -1, last: int = -1) -> str:
     """Storyboard sheets of the compiled edit (optionally only picture events first..last)."""
     return _run(folder, "sheets", ["story"] + ([first, last] if first >= 0 else []))
+
+
+# ------------------------------------------------------------------ the beauty pass
+def _beauty_argv(args):
+    """The beauty steps need OpenCV, which the server does without (as transcription brings its own packages): they
+    run in an environment that adds it to this server's own."""
+    uv = os.environ.get("UV") or shutil.which("uv") or os.path.expanduser("~/.local/bin/uv")
+    if not uv or not os.path.exists(uv):
+        raise ValueError("uv was not found, so the environment for the beauty pass cannot be started. Install uv and try again.")
+    pkg = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); server = os.path.dirname(pkg)
+    if os.path.exists(os.path.join(server, "pyproject.toml")):
+        return [uv, "run", "--quiet", "--project", server, "--with", OPENCV, "python", "-m", "vlogkit.beauty"] + [str(a) for a in args], {}
+    return ([uv, "run", "--quiet", "--no-project", "--with", OPENCV, "--with", "numpy", "--with", "pillow", "python", "-m", "vlogkit.beauty"] + [str(a) for a in args],
+            {"PYTHONPATH": pkg})
+
+
+@tool
+def beauty_people(folder: str, again: bool = False) -> str:
+    """Who is in the footage: looks at a frame every few seconds of every clip, groups the faces into persons A, B, C, ...
+    (most seen first) and draws a sheet with a row of faces per person, each labelled 'clip seconds'. Open the sheet and
+    decide who the main person is: whoever holds the camera and talks to it. That letter goes to beauty_make. The first
+    call fetches OpenCV and two small face models (about 80 MB in all); everything runs on this computer. again=True
+    looks at the footage afresh (it does so by itself when clips were added)."""
+    _ws(folder); argv, extra = _beauty_argv(["people"] + (["--again"] if again else [])); env = _env(folder); env.update(extra)
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, env=env, cwd=_folder(folder), timeout=1800)
+    except subprocess.TimeoutExpired:
+        return "TIMEOUT after 1800s in beauty people"
+    out = (r.stdout or "") + (("\n" + r.stderr) if r.stderr.strip() else "")
+    return _clip(("" if r.returncode == 0 else f"FAILED (exit {r.returncode})\n") + out) or "(no output)"
+
+
+@tool
+def beauty_make(folder: str, who: str = "", strength: float = 1.0, remember: bool = False) -> str:
+    """The beauty pass: even out the skin (acne marks, scars, redness, blotches) of one person in every shot the compiled
+    edit shows, keeping eyes, brows, lips, hair, glasses and the grain of the picture. Run it after edit_build, when the
+    cut is settled, and before resolve_build or capcut_build. who = a letter from beauty_people, "everyone", or empty for
+    the remembered main person (else the person seen most). strength: 0.5 light, 1.0 usual, 1.5 heavy. remember=True
+    keeps this person as the main one for the user's later videos. It follows the faces through each shot, writes
+    smoothed COPIES of just those stretches into "edit assets/beauty" (the clips are never changed) and points the edit
+    at them; later edit_builds keep using them and say when new shots need another beauty_make. Shots the script marks
+    beauty=False stay as filmed. Background job 'beauty' (about a minute per 15 seconds of face shots): poll
+    job_status(folder, 'beauty') until it ends with BEAUTY DONE, then open the before-and-after sheet it names and
+    look: marks gone, features and skin texture kept, nobody smoothed who should not be."""
+    _ws(folder); argv, extra = _beauty_argv(["make", f"--who={who}", f"--strength={strength}"] + (["--remember"] if remember else []))
+    return _job_start(folder, "beauty", argv, wait=50, extra_env=extra)
 
 
 # ------------------------------------------------------------------ Resolve

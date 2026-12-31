@@ -2,13 +2,14 @@
 
     vlogkit <footage folder> <step> [arguments]
 
-steps: project prep transcript sheets music looks sfx gfx audio verify resolve capcut beats, or `compile <edit.py>`.
+steps: project prep transcript sheets music looks sfx gfx audio verify resolve capcut beats beauty, or `compile <edit.py>`.
 A step that needs arguments prints its usage when called without them. `vlogkit check` (no folder) reports what is
-installed and what is missing. Transcription has no command: it runs through the MCP tool.
+installed and what is missing. Transcription has no command: it runs through the MCP tool. The beauty step needs
+OpenCV added to the environment: uv run --project server --with opencv-python-headless vlogkit <folder> beauty make
 """
 import os, sys, runpy, subprocess
 
-STEPS = ("project", "prep", "transcript", "sheets", "music", "looks", "sfx", "gfx", "audio", "verify", "resolve", "capcut", "beats")
+STEPS = ("project", "prep", "transcript", "sheets", "music", "looks", "sfx", "gfx", "audio", "verify", "resolve", "capcut", "beats", "beauty")
 
 
 def main():

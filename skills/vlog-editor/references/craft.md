@@ -114,6 +114,30 @@ Vertical clips in a horizontal video: fill the frame (`fill=True`) when the subj
 crop, make a triptych of three moments, or place it in a window over a wider shot. Black bars are
 the last resort.
 
+## Making it creative
+
+A creative vlog is built from these parts. Write each one down before the script:
+
+1. **A premise in one sentence**, taken from the footage. The best source is something a person
+   said on camera: "let the AI edit this later" makes the editor a character; "we are never
+   finding this place" makes it a search with a counter.
+2. **A device that carries the premise**, seen at least three times and paid off at the end: the
+   editor's notes in the margin, a scoreboard that ticks up, a checklist that gets crossed off, a
+   clock, a recurring sticker for one friend.
+3. **Two voices in type.** Subtitles are what people said. The device has its own style, place on
+   screen and tone, so the viewer knows who is talking.
+4. **A cold open that states the premise**: the line or the moment it comes from, then the title.
+5. **A rhythm of talk and air**: a spoken stretch, then 4-8 bars of pictures on the music alone,
+   then talk again. A punch-in on the punchline, a freeze with a note on the reaction, speed for
+   the walk or the drive.
+6. **A callback to end on**: the device's last entry answers its first.
+7. **A look made for this video** when no bundled theme says it: two fonts, two or three colours
+   and one graphic motif, as a theme of your own (`references/concepts.md`, "Writing your own
+   theme"). Try every kind on a real frame with `graphics_test` first.
+
+Jokes you write are yours, not facts from the day: keep them plainly jokes, and list them in the
+hand-over.
+
 ## Before calling it done
 
 Watch the storyboard and the review frames as the audience would, and ask:

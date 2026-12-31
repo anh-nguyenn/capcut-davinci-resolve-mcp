@@ -7,7 +7,7 @@
 [![smoke test](https://github.com/anh-nguyenn/capcut-davinci-resolve-mcp/actions/workflows/smoke.yml/badge.svg)](https://github.com/anh-nguyenn/capcut-davinci-resolve-mcp/actions/workflows/smoke.yml)
 [Website](https://anh-nguyenn.github.io/capcut-davinci-resolve-mcp/)
 
-A Claude Code plugin: one skill and an MCP server with 35 tools. Point Claude at a folder of
+A Claude Code plugin: one skill and an MCP server with 37 tools. Point Claude at a folder of
 clips and get back a finished vlog and the editable project: story, music cut on the beat,
 subtitles and captions, colour looks and mixed sound.
 
@@ -47,6 +47,11 @@ bridge first (see [Requirements](#requirements)).
 4. Writes the edit as a short script: chapters, shots, subtitles, captions, effects, sounds.
 5. Renders the graphics, mixes your original voices over the music, and builds the timeline.
 6. In Resolve: renders the file and verifies it (frame count, loudness, sound against the mix).
+
+Ask for it and Claude also runs a **beauty pass**: it finds the main person in the footage and
+evens out their skin (acne marks, scars, redness) in the shots the edit uses, keeping eyes, brows,
+glasses and hair sharp and leaving everyone else as filmed. It works on copies; your clips are
+never changed.
 
 ```
 My day/
@@ -136,6 +141,9 @@ network once). To remove the plugin: `claude plugin uninstall vlogkit@vlogkit`.
   templates and auto-captions cannot be added from outside. The project format is undocumented and
   may stop working with any CapCut update.
 - Photos must be JPG or PNG (HEIC photos are skipped and listed).
+- The beauty pass smooths skin; it does not reshape faces, whiten teeth or add make-up. A face
+  that is very small, turned away or in the dark may be left as filmed (the report says which).
+  About a minute of work per 15 seconds of face shots.
 - Text in Thai, Chinese, Japanese or Korean needs the Chrome-drawn themes.
 - The narrator is a macOS system voice. Apple's macOS licence allows system voices for personal,
   non-commercial use only. Before you publish a video, re-record or mute the narrator track (it is
@@ -148,6 +156,8 @@ network once). To remove the plugin: `claude plugin uninstall vlogkit@vlogkit`.
 - **Your clips:** read only. Never modified, moved or renamed.
 - **In the footage folder:** `edit assets/`, `export/` and `.vlogkit/` (transcripts, caches and
   the record of what was already built; delete it only when you are finished with the video).
+  The beauty pass adds `edit assets/beauty/` (the smoothed copies) and `.vlogkit/people.json`
+  (which faces belong to the same person, as numbers; it stays on your disk).
 - **In your home folder:** `~/.vlogkit/` (preferences, a history of concepts used, a copy of each
   music track used) and, for CapCut builds, `~/Movies/vlogkit/<video>/` (no-cost clones on the
   same disk, real copies from another disk).
@@ -156,7 +166,9 @@ network once). To remove the plugin: `claude plugin uninstall vlogkit@vlogkit`.
   settings; writes look files into Resolve's LUT folder under `Vlogkit/`. It never deletes or
   renames a timeline, bin or project.
 - **In CapCut:** adds one new project per build. Existing projects are never opened or changed.
-- **Network:** the tools themselves only download Python packages and the speech model. Your video
+- **Network:** the tools themselves only download Python packages and the speech model, and for
+  the beauty pass OpenCV and two face models from the OpenCV Zoo (YuNet, MIT licence; SFace,
+  Apache-2.0; 38 MB, kept in `~/.vlogkit/models` and checked against known checksums). Your video
   files stay on your disk. Claude sees what it looks at: still frames and transcripts are part of
   the conversation, like any file Claude reads.
 
