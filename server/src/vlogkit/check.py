@@ -60,6 +60,13 @@ def report():
     ch = next((c for c in CHROMES if c and os.path.exists(c)), "")
     add("ok" if ch else "note", "Chrome for the pop, storybook and documentary themes", ch or "not found: use signage or vhs, or set VLOGKIT_CHROME")
 
+    hv = bool(ff) and " hevc_videotoolbox " in _out([ff, "-hide_banner", "-encoders"])
+    got = os.path.exists(os.path.join(os.environ.get("VLOGKIT_MODELS") or os.path.join(os.environ.get("VLOGKIT_HOME") or os.path.expanduser("~/.vlogkit"), "models"),
+                                      "face_recognition_sface_2021dec.onnx"))
+    add("ok" if ff and shutil.which("uv") else "note", "beauty pass (skin smoothing)",
+        ("needs ffmpeg and uv" if not (ff and shutil.which("uv")) else ("face models present" if got else "first use fetches OpenCV and two face models (about 80 MB)"))
+        + ("" if hv or not ff else "; this ffmpeg has no hevc_videotoolbox encoder, so copies are written more slowly"))
+
     # DaVinci Resolve route
     rapp = next((a for a in RESOLVE_APPS if os.path.isdir(a)), ""); b = bridge_dir()
     add("ok" if rapp else "note", "DaVinci Resolve", (f"installed, version {_plist_version(rapp) or 'unknown'}") if rapp else "not found in /Applications")

@@ -1,6 +1,6 @@
 ---
 name: vlog-editor
-description: Edit a folder of video clips into a finished, creative vlog in DaVinci Resolve or CapCut - story, music cut on the beat, captions and subtitles, effects, colour looks, mixed sound, rendered and checked. Use this whenever the user points at a folder of clips or footage and wants a video made from it - a travel vlog, daily vlog, trip day, recap, montage, "edit my videos", "make a video from this folder", "do the next day" - even if they never say "vlog", "Resolve" or "CapCut". Also use it to change a video made this way (longer, shorter, funnier, another style) and to continue a series, so each episode gets a different concept. Not for editing text, code or single images.
+description: Edit a folder of video clips into a finished, creative vlog in DaVinci Resolve or CapCut - story, music cut on the beat, captions and subtitles, effects, colour looks, mixed sound, rendered and checked. Use this whenever the user points at a folder of clips or footage and wants a video made from it - a travel vlog, daily vlog, trip day, recap, montage, "edit my videos", "make a video from this folder", "do the next day" - even if they never say "vlog", "Resolve" or "CapCut". Also use it to change a video made this way (longer, shorter, funnier, another style) and to continue a series, so each episode gets a different concept. Also use it when they want skin smoothed in such a video: a beauty filter, acne marks, scars or redness hidden on the person who is in it. Not for editing text, code or single images.
 ---
 
 # Vlog editor
@@ -140,6 +140,27 @@ Then write `<folder>/edit assets/edit.py` and loop:
    and `capcut_build` use the edit as `edit_build` last made it; after a bare `edit_compile` the
    two builds refuse to run until `edit_build` has rendered that edit's graphics and sound.
 
+**The beauty pass.** If the user asked for smoother skin, a beauty filter, or marks, scars or
+redness hidden (today, in `notes.txt`, or as a `beauty` preference), run it now, when the cut is
+settled and before the editor build:
+
+1. `beauty_people(folder)`: it sorts the faces in the footage into persons A, B, C... and draws
+   them on a sheet. Open the sheet. The main person is the one the user means: usually whoever
+   holds the camera and talks to it. Smooth only the person who asked; `who="everyone"` only when
+   the user says everyone.
+2. `beauty_make(folder, who="A")`, then poll `job_status(folder, "beauty")` until `BEAUTY DONE`
+   (about a minute per 15 seconds of face shots). It writes smoothed copies of just the stretches
+   the edit uses into `edit assets/beauty/` and points the edit at them. The clips are untouched.
+3. Open the before-and-after sheet it names. The marks have faded; eyes, brows, glasses, beard and
+   hairline are as sharp as before; nobody else's face has changed; the copy has the colours of
+   the clip. Too much: `strength=0.6`. Too little: `strength=1.4`.
+4. Build in the editor. A later `edit_build` keeps using the copies; when its report says shots
+   are new since the beauty pass, run `beauty_make` again (it only makes what is missing). A shot
+   that should stay as filmed takes `beauty=False` in the script.
+
+When the user says it is always them, pass `remember=True`: the next videos find the same person
+without asking.
+
 ### 6. Build in the editor and review
 
 **CapCut:** `capcut_build(folder)` writes the project (add `subtitles="text"` when the user wants
@@ -181,6 +202,9 @@ Then tell the user, briefly and plainly:
 - anything you made up for the bit (invented statistics, joke captions presented as facts);
 - if you used the narrator: it is a macOS system voice, which Apple licenses for personal,
   non-commercial use only, so it should be re-recorded or muted before the video is published;
+- if you ran the beauty pass: whose skin was smoothed and how strongly, that the clips are
+  unchanged and the copies are in `edit assets/beauty/`, and which face shots you did not look at
+  closely;
 - what you changed on their machine: the Resolve project and timeline or the CapCut project and
   its media folder, the new folders.
 
@@ -201,6 +225,9 @@ The full version is in `references/craft.md`. The short version:
 - **One concept, everywhere.** Title, captions, chapter cards, sound effects, look and ending all
   belong to the same idea.
 - **End on purpose.** A callback, a last line, a closing card. Not "the footage ran out".
+- **One device that keeps coming back.** A running joke, a scoreboard, the editor's own notes: it
+  appears early, returns at least three times and pays off at the end (`references/craft.md`,
+  "Making it creative").
 - **Short videos shrink everything.** Under a minute: one track, a 2-3 second title or none, two
   or three beats per place, and a handful of sound effects at most.
 
@@ -216,6 +243,9 @@ You are editing someone's real life, and the result may be posted. By default:
   about what should not be public.
 - Leave out footage of strangers in vulnerable moments, and children who are not the user's own
   company.
+- The beauty pass changes how a person looks: use it for the person who asked, not to "improve"
+  friends or strangers. It compares faces on this machine only and keeps what it measured in
+  `.vlogkit/people.json`; nothing about faces is sent anywhere.
 - Say in your final report what you left out for these reasons, so the user can decide otherwise.
 
 ## When things go wrong
@@ -225,6 +255,9 @@ You are editing someone's real life, and the result may be posted. By default:
   whisper-format JSON files in `.vlogkit/asr/`. Do not run several transcriptions at once: each
   takes gigabytes of memory.
 - A theme needs Chrome and it is missing: `signage` and `vhs` draw without it.
+- The beauty pass says a face was "none of them person A": the person is too small, turned away
+  or in the dark in that shot. Look at the shot; if it matters, `beauty_people(folder, again=True)`
+  and try again, or leave that shot as filmed and say so.
 - Resolve trouble (wrong frame rate, bridge down, a build that stopped halfway, clips that look
   wrong): `references/resolve.md`.
 - CapCut trouble (project not listed, "media not found", Export asks for Pro or a sign-in, things

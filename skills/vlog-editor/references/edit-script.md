@@ -179,6 +179,22 @@ example `keys`, the times of each key press in the `storybook` typewriter, for p
 sounds). `alpha` tells you which of the two placements applies. Long animations are large files
 (a transparent one is about 6 MB per second): keep them short.
 
+## Skin smoothing (the beauty pass)
+
+The script never names a smoothed copy. `beauty_make` writes copies for the shots of the compiled
+edit, and from then on every compile shows a shot from a copy wherever one covers it, and says so
+in the report (`beauty: 16 shots use smoothed copies ...`).
+
+```python
+S("020", 4.4, 8.4, beauty=False)      # this one shot stays as filmed
+beauty(False)                          # so does everything after this line...
+beauty(True)                           # ...until this one
+```
+
+A shot that was added or moved after `beauty_make` is shown as filmed, with a `WARN` that names
+how many: run `beauty_make` again. Speed changes, reverses and freezes work on copies as on clips.
+The storyboard labels a shot on a copy with `*` after its clip number.
+
 ## Reading the report
 
 ```

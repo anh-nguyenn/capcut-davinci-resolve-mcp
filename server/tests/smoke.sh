@@ -58,6 +58,22 @@ V compile "$TMP/overrun.py" | grep -c "past the end of the video" > /dev/null
 V audio | tail -1
 # a step of 0 between frames is refused (it used to loop for ever)
 if V sheets strip "$TMP/strip.jpg" "001:1:3:0" > /dev/null 2>&1; then echo "a frame step of 0 was accepted"; exit 1; fi
+# the beauty pass: an edit is pointed at a smoothed copy that covers a shot, says which shots are new, and
+# beauty=False keeps a shot as filmed (a hand-written record and a stand-in copy: generated footage has no faces)
+mkdir -p "$D/edit assets/beauty"; ff -i "$D/1 first.mp4" -t 6 -an -c:v libx264 -preset ultrafast "$D/edit assets/beauty/001 beauty test.mp4"
+cat > "$D/.vlogkit/beauty.json" <<'JSON'
+{"v": 1, "sig": "smoke", "who": "everyone", "strength": 1.0, "clear": {"002": [[0.0, 4.0]]},
+ "segments": [{"id": "beauty:001.test", "cid": "001", "file": "edit assets/beauty/001 beauty test.mp4", "sig": "smoke", "m": 30,
+               "t0": 1.001, "t1": 7.007, "frames": 180, "dur": 6.006, "w": 1280, "h": 720, "fps": "30000/1001", "smoothed": 180}]}
+JSON
+printf 'from vlogkit.dsl import *\nCH("x", look="day")\nB("001", 2, dur=2.0)\nB("001", 3, dur=2.0, beauty=False)\nB("002", 1, dur=2.0)\nB("002", 6, dur=2.0)\nfinish()\n' > "$TMP/beauty.py"
+V compile "$TMP/beauty.py" > "$TMP/beauty.txt"
+grep -q "beauty: 1 shots use smoothed copies (everyone, strength 1); 1 do not show them; 1 kept as filmed" "$TMP/beauty.txt"
+grep -q "beauty: 1 shots are new or changed" "$TMP/beauty.txt"
+python3 -c "import json,sys; V=json.load(open(sys.argv[1]))['v']; e=[x for x in V if x.get('ocid')]; assert len(e)==1 and e[0]['cid']=='beauty:001.test' and e[0]['s']==e[0]['os']-30, e; print('beauty swap ok')" "$D/.vlogkit/edl.json"
+rm "$D/.vlogkit/beauty.json"
+# and its filter, on a drawn face (OpenCV comes with the command, as for the tool; no face models needed)
+uv run -q --project "$HERE" --with "opencv-python-headless>=4.9,<5" vlogkit "$D" beauty selftest | tail -1
 uv run -q --project "$HERE" vlogkit check | tail -1
 echo "SMOKE TEST PASSED"
 if [ "${1:-}" = "--keep" ]; then echo "kept: $D"; else rm -rf "$TMP"; fi

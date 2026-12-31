@@ -14,7 +14,7 @@ from . import lib as L
 
 FPS = L.FPS; DD = L.DD; W = L.W; H = L.H
 V = []; OV = []; BITES = []; DUCK = []; SFX = []; CHAPS = []; GFX = []; ANIMS = []; WARN = []; NARR = []
-st = {"cur": 0, "ch": None, "n": 0, "theme": "pop", "opts": {}}
+st = {"cur": 0, "ch": None, "n": 0, "theme": "pop", "opts": {}, "beauty": True}
 ROLE = dict(frame=5, fx=6, sub=7, title=8)       # overlay roles -> video tracks (2,3,4 are picture layers)
 HOOK = {"attach": None}                            # set HOOK["attach"]=fn(event, options) to decorate every event
 TAG = L.tag()
@@ -29,6 +29,13 @@ def theme(name, **options):
     """Choose the graphics theme: a bundled name ("pop", "signage", "storybook", "documentary", "vhs")
     or the path of your own theme file. Options are passed to the theme (see each theme's docstring)."""
     st["theme"] = name; st["opts"] = options
+
+
+def beauty(on=True):
+    """Whether the shots that follow may be shown from the beauty pass's smoothed copies (see beauty_make). They are
+    by default, wherever a copy covers them; beauty(False) keeps what follows as filmed, and a single shot can say
+    beauty=False. The script never names a copy: the compile swaps them in."""
+    st["beauty"] = bool(on)
 
 
 def _norm(w):
@@ -197,6 +204,8 @@ def _item(trk, kind, cid, s, n, r, x=1.0, look=None, **o):
     for k in PROPS:
         if k in o and o[k] is not None:
             ev[k] = o[k]
+    if kind in "vf" and (o.get("beauty") is False or not st["beauty"]):
+        ev["beauty"] = False                   # this shot stays as filmed
     V.append(ev); return ev
 
 
@@ -403,6 +412,12 @@ def finish(fade_out=0.8):
     for name, t, _lvl in SFX:
         if t >= end:
             WARN.append(f"sound effect {name!r} at {t:.1f}s starts after the end of the video ({end:.1f}s) and is not heard")
+    blines = []
+    try:                                                    # shots the beauty pass has smoothed copies for are shown from those
+        from . import beauty as _beauty
+        blines, bwarn = _beauty.report(_beauty.apply(V, FPS)); WARN.extend(bwarn)
+    except Exception as e:
+        WARN.append(f"the beauty pass's copies could not be used ({type(e).__name__}: {e}): every shot is shown as filmed")
     out = {"fps": FPS, "total": st["cur"], "tag": TAG, "theme": st["theme"], "theme_options": st["opts"],
            "v": V, "ov": OV, "bites": BITES, "duck": DUCK, "sfx": SFX, "narr": NARR, "anims": ANIMS,
            "chapters": [{k: v for k, v in c.items() if k not in ("bf", "asked")} for c in CHAPS]}
@@ -417,6 +432,8 @@ def finish(fade_out=0.8):
         print(f"  {c['name']:<14} {c['start']/FPS:6.1f}-{c['end']/FPS:6.1f}s ({(c['end']-c['start'])/FPS:5.1f}s) "
               f"music {c['music']} {c['m0']:.2f}-{used:.1f} of {c['mdur'] if c['music'] else 0:.0f}s"
               + (f" (asked {c['asked']:g}, moved to the beat)" if c.get("asked") is not None and abs(c["asked"] - c["m0"]) > 0.02 else "") + f" look {c['look']} {over}")
+    for l in blines:
+        print(l)
     spoken = [b for b in BITES if b["kind"] == "voice"]
     if spoken:
         print("  spoken lines (check each says what you meant):")
@@ -452,5 +469,5 @@ def finish(fade_out=0.8):
         print("  WARN", w)
 
 
-__all__ = ["theme", "CH", "S", "B", "VO", "F", "P", "C", "M", "LAY", "N", "ov", "on", "at", "subs", "ova", "anim", "sfx",
+__all__ = ["theme", "beauty", "CH", "S", "B", "VO", "F", "P", "C", "M", "LAY", "N", "ov", "on", "at", "subs", "ova", "anim", "sfx",
            "place", "fillzoom", "now", "fr", "finish", "segspan", "TAG", "HOOK", "ROLE", "FPS", "W", "H", "V", "OV", "WARN"]

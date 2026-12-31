@@ -57,6 +57,22 @@ for _alias, _dir in PROJECT.get("sources", {}).items():
             _ASR[_k] = os.path.join(_dir, ".vlogkit", "asr", _cid + ".json")
 
 
+def register_beauty(s):
+    """A smoothed copy made by the beauty pass (see beauty.py) is a clip of its own, "beauty:<clip>.<key>": a stretch
+    of its clip, without sound. The edit list is pointed at it where a shot shows the person it was made for."""
+    CLIPS[s["id"]] = {"file": s["file"], "dur": s["dur"], "w": s["w"], "h": s["h"], "fps": s["fps"], "rot": 0, "audio": False, "of": s["cid"]}
+    FILES[s["id"]] = os.path.join(SRC, s["file"]); _ASR[s["id"]] = _ASR.get(s["cid"], "")
+
+
+try:
+    _bm = json.load(open(os.path.join(DD, "beauty.json")))
+except (OSError, ValueError):
+    _bm = {}
+for _s in _bm.get("segments", []):
+    if os.path.exists(os.path.join(SRC, _s["file"])):
+        register_beauty(_s)
+
+
 def tag():
     """Letters that make this build's generated file names unique (see resolve.py: Resolve must never
     see a changed file under a path it has already imported)."""

@@ -81,6 +81,9 @@ voice plus a few graphic devices:
 - **Weather report or travel brochure**: cheerful brochure headings against what really happened.
 - **A countdown**: "ten things that happened today", number cards, the best at number one.
 - **Letters home**: a narrator reads a letter; dates and places as postmarks.
+- **The editor's cut**: the editor is a character. A typed brief at the start ("make it fun, hide
+  my bad angles"), margin notes that comment on the footage, a tally of what was cut, and a last
+  note that answers the brief.
 
 Pick the one the footage is asking for. An unexpected match (a sports broadcast of a quiet
 breakfast) is often the funniest.

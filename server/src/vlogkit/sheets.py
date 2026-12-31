@@ -93,7 +93,7 @@ def story(first=None, last=None):
         else:
             cid = e["cid"]; half = e["n"] * abs(e["x"]) / 2     # a reversed shot starts at the END of its source range and runs back from there
             t = e["s"] / FPS if e["k"] == "f" else max(0, e["s"] + e["n"] - half if e["x"] < 0 else e["s"] + half) / FPS
-            lab = ("FRZ " if e["k"] == "f" else "") + f'{cid} {e["s"]/FPS:.1f}+{e["n"]/FPS:.1f}' + (f' x{e["x"]:g}' if e["x"] != 1 else "")
+            lab = ("FRZ " if e["k"] == "f" else "") + f'{e.get("ocid", cid)}{"*" if "ocid" in e else ""} {e.get("os", e["s"])/FPS:.1f}+{e["n"]/FPS:.1f}' + (f' x{e["x"]:g}' if e["x"] != 1 else "")
             im = grab(L.FILES[cid], t, w, h)
         mid = e["r"] + e["n"] // 2                              # captions and stickers showing halfway through the shot
         for o in sorted(E["ov"], key=lambda o: o["trk"]):
@@ -112,7 +112,7 @@ def story(first=None, last=None):
         for j, im in enumerate(ch):
             sheet.paste(im, ((j % 6) * w, (j // 6) * h))
         p = f"{L.DD}/story_{k // per + 1}.jpg" if first is None else f"{L.DD}/story_part_{first}_{last}_{k // per + 1}.jpg"
-        sheet.save(p, quality=70); print(p, len(ch), "events; label = index, timeline second, clip, source start + length on the timeline; overlays shown as at the middle of each shot (layers, looks and zooms on clips are not shown)")
+        sheet.save(p, quality=70); print(p, len(ch), "events; label = index, timeline second, clip, source start + length on the timeline; overlays shown as at the middle of each shot (layers, looks and zooms on clips are not shown); * = shown from the beauty pass's smoothed copy")
 
 
 def look(out, specs):
